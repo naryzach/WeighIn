@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the history lives in the app's database; Android's own backup carries it to a new phone -->
+<full-backup-content />

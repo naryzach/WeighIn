@@ -1,0 +1,22 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+/app/build
+/app/release
+*.jks
+*.keystore
+
+.kotlin
+/.gradle
+
+# probe tool output
+/tools/probe-logs/
+__pycache__/
