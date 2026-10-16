@@ -1,28 +1,64 @@
 package com.ryang.weighin.core
 
-import kotlin.math.pow
+import kotlin.math.abs
+import kotlin.math.exp
 
 data class Sample(val timeMs: Long, val value: Double)
 
 /**
- * Body weight jumps by a kilo or two with water and food, so single readings mislead. The trend is an exponentially
- * weighted average (the idea behind "The Hacker's Diet"): each reading pulls it a fraction of the way, scaled by the
- * time since the last one, so two readings in a day and a week-long gap both behave.
+ * Body weight jumps by a kilo or two with water and food, so single readings mislead. The trend smooths out transient
+ * water and food fluctuations using locally weighted linear regression (Gaussian kernel smoothing with ridge regularization).
+ * This eliminates phase lag so the trend line fits through the center of the readings, gracefully handles multiple
+ * readings on the same day by averaging them, and remains responsive to genuine changes in body mass.
  */
 object Trend {
     private const val DAY_MS = 86_400_000.0
 
-    /** [samples] must be sorted by time. Returns one trend value per sample. */
-    fun smooth(samples: List<Sample>, alphaPerDay: Double = 0.1): List<Double> {
+    /**
+     * [samples] must be sorted by time. Returns one trend value per sample.
+     * [sigmaDays] controls the smoothing time window (standard ~3.5 days for a 7-day half-span).
+     * [lambdaReg] is the ridge regularization penalty that stabilizes local slopes on sparse or sub-day samples.
+     */
+    fun smooth(samples: List<Sample>, sigmaDays: Double = 3.5, lambdaReg: Double = 0.5): List<Double> {
         if (samples.isEmpty()) return emptyList()
-        val out = ArrayList<Double>(samples.size)
-        var t = samples[0].value
-        out += t
-        for (i in 1 until samples.size) {
-            val days = (samples[i].timeMs - samples[i - 1].timeMs) / DAY_MS
-            val a = 1.0 - (1.0 - alphaPerDay).pow(days.coerceAtLeast(0.0))
-            t += a * (samples[i].value - t)
-            out += t
+        if (samples.size == 1) return listOf(samples[0].value)
+
+        val n = samples.size
+        val out = ArrayList<Double>(n)
+        val cutoffMs = (3.5 * sigmaDays * DAY_MS).toLong()
+
+        for (i in 0 until n) {
+            val ti = samples[i].timeMs
+            val baseV = samples[i].value
+            var wSum = 0.0
+            var wxSum = 0.0
+            var wySum = 0.0
+            var wxxSum = 0.0
+            var wxySum = 0.0
+
+            for (j in 0 until n) {
+                val dtMs = samples[j].timeMs - ti
+                if (abs(dtMs) > cutoffMs) continue
+
+                val dtDays = dtMs / DAY_MS
+                val z = dtDays / sigmaDays
+                val w = exp(-0.5 * z * z)
+                val dv = samples[j].value - baseV
+
+                wSum += w
+                wxSum += w * dtDays
+                wySum += w * dv
+                wxxSum += w * dtDays * dtDays
+                wxySum += w * dtDays * dv
+            }
+
+            val denom = wSum * (wxxSum + lambdaReg) - wxSum * wxSum
+            val delta = if (denom < 1e-9) {
+                if (wSum > 1e-9) wySum / wSum else 0.0
+            } else {
+                (wySum * (wxxSum + lambdaReg) - wxSum * wxySum) / denom
+            }
+            out.add(baseV + delta)
         }
         return out
     }

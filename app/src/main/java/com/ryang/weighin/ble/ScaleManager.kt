@@ -20,7 +20,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import com.ryang.weighin.core.RenphoProtocol
+import com.ryang.weighin.core.ScaleDriver
+import com.ryang.weighin.core.ScaleDrivers
+import com.ryang.weighin.core.StandardScaleProtocol
+import com.ryang.weighin.core.UnitSystem
+import com.ryang.weighin.core.Units
 import com.ryang.weighin.core.VitafitProtocol
+import com.ryang.weighin.core.VitafitScaleDriver
 import com.ryang.weighin.core.WeighInMachine
 import com.ryang.weighin.core.WeighInResult
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,9 +57,14 @@ sealed interface ScaleState {
     data class Failed(val message: String) : ScaleState
 }
 
-data class FoundDevice(val address: String, val name: String?, val rssi: Int, val hasScaleService: Boolean) {
-    /** Called "Vitafit...". The service alone proves little: plenty of unrelated gadgets advertise 0xFFF0. */
-    val likely: Boolean get() = name?.startsWith("Vitafit", ignoreCase = true) == true
+data class FoundDevice(
+    val address: String,
+    val name: String?,
+    val rssi: Int,
+    val hasScaleService: Boolean,
+    val brandHint: String? = null,
+) {
+    val likely: Boolean get() = brandHint != null || hasScaleService
 }
 
 /**
@@ -83,12 +95,14 @@ class ScaleManager(private val context: Context) {
 
     private var targetAddress: String? = null
     private var targetName: String? = null
+    var units: UnitSystem = UnitSystem.METRIC
     private var listening = false
     private var discovering = false
     private var scanning = false
 
     private var gatt: BluetoothGatt? = null
-    private var machine = WeighInMachine()
+    private var activeDriver: ScaleDriver = VitafitScaleDriver
+    private var machine = WeighInMachine(units)
     private var assembler = VitafitProtocol.Assembler()
     private var simulating = false
     private var cooldownUntil = 0L
@@ -106,13 +120,14 @@ class ScaleManager(private val context: Context) {
     fun isBluetoothOn(): Boolean = adapter?.isEnabled == true
 
     /** Wait for the scale with this address (or, failing that, this name) and weigh whoever steps on it. */
-    fun startListening(address: String?, name: String?) {
+    fun startListening(address: String?, name: String?, units: UnitSystem = this.units) {
+        this.units = units
         if (address == null && name == null) return
         targetAddress = address
         targetName = name
         if (listening) { refresh(); return }
         listening = true
-        log("evt", "listening for ${name ?: address}")
+        log("evt", "listening for ${name ?: address} (${Units.weightUnit(units)})")
         beginSearch()
     }
 
@@ -214,10 +229,15 @@ class ScaleManager(private val context: Context) {
     private fun onScan(r: ScanResult) {
         val address = r.device.address
         val name = r.scanRecord?.deviceName ?: r.device.name
-        val hasService = r.scanRecord?.serviceUuids?.contains(ParcelUuid(UUID.fromString(VitafitProtocol.SERVICE_UUID))) == true
+        val serviceUuids = r.scanRecord?.serviceUuids?.map { it.uuid } ?: emptyList()
+        val brand = ScaleDrivers.detectBrand(name, serviceUuids)
+        val hasService = brand != null || serviceUuids.any { uuid ->
+            uuid == VitafitScaleDriver.SERVICE || uuid == StandardScaleProtocol.SERVICE_WSS ||
+                uuid == RenphoProtocol.SERVICE_FFE0 || uuid == RenphoProtocol.SERVICE_FAF0
+        }
 
         if (discovering) {
-            val d = FoundDevice(address, name, r.rssi, hasService)
+            val d = FoundDevice(address, name, r.rssi, hasService, brand)
             _found.update { list ->
                 (list.filterNot { it.address == address } + d)
                     .sortedWith(compareByDescending<FoundDevice> { it.likely }.thenByDescending { it.rssi })
@@ -226,7 +246,20 @@ class ScaleManager(private val context: Context) {
         }
         if (listening && gatt == null && !simulating && System.currentTimeMillis() >= cooldownUntil) {
             val match = address == targetAddress || (targetAddress == null && name != null && name == targetName)
-            if (match) connect(r.device)
+            if (match) {
+                val bcastReading = ScaleDrivers.parseAdvertisement(
+                    r.scanRecord?.serviceData?.mapKeys { it.key.uuid },
+                    r.scanRecord?.manufacturerSpecificData?.let { msd ->
+                        if (msd.size() > 0) msd.valueAt(0) else null
+                    },
+                )
+                if (bcastReading != null) {
+                    log("rx-bcast", "advertisement reading from ${name ?: address}")
+                    apply(machine.onReading(bcastReading, System.currentTimeMillis(), activeDriver))
+                } else {
+                    connect(r.device)
+                }
+            }
         }
     }
 
@@ -257,7 +290,7 @@ class ScaleManager(private val context: Context) {
     }
 
     private fun startSession() {
-        machine = WeighInMachine()
+        machine = WeighInMachine(units)
         assembler = VitafitProtocol.Assembler()
         writeQueue.clear()
         writing = false
@@ -311,7 +344,7 @@ class ScaleManager(private val context: Context) {
                 if (g !== gatt) return@post
                 log("evt", "notifications enabled (status $status)")
                 if (status != BluetoothGatt.GATT_SUCCESS) { fail("The scale refused notifications."); return@post }
-                apply(machine.onConnected())
+                apply(machine.onConnected(activeDriver))
             }
         }
 
@@ -333,22 +366,50 @@ class ScaleManager(private val context: Context) {
         for (s in g.services) {
             log("evt", "service ${s.uuid}: " + s.characteristics.joinToString { "${it.uuid.toString().substring(4, 8)}/${propertyNames(it.properties)}" })
         }
-        val service = g.getService(UUID.fromString(VitafitProtocol.SERVICE_UUID))
-        val notify = service?.getCharacteristic(UUID.fromString(VitafitProtocol.NOTIFY_UUID))
-        val write = service?.getCharacteristic(UUID.fromString(VitafitProtocol.WRITE_UUID))
-        if (status != BluetoothGatt.GATT_SUCCESS || notify == null || write == null) {
-            fail("This scale does not speak the Vitafit protocol this app knows. See Diagnostics.")
+        val serviceUuids = g.services.map { it.uuid }.toSet()
+        val charUuids = g.services.flatMap { it.characteristics.map { c -> c.uuid } }.toSet()
+
+        val match = ScaleDrivers.findDriver(serviceUuids, charUuids)
+        if (match == null || status != BluetoothGatt.GATT_SUCCESS) {
+            fail("This scale protocol is not recognized. See Diagnostics for service UUIDs.")
+            return
+        }
+
+        val (driver, endpoints) = match
+        activeDriver = driver
+        log("evt", "matched scale driver: ${driver.name}")
+
+        val service = g.getService(endpoints.serviceUuid)
+        val notify = service?.getCharacteristic(endpoints.notifyUuid)
+        val write = endpoints.writeUuid?.let { service?.getCharacteristic(it) }
+
+        if (notify == null) {
+            fail("Could not find notification characteristic for ${driver.name}.")
             return
         }
         writeCharacteristic = write
         main.removeCallbacks(connectTimeout)
+
         g.setCharacteristicNotification(notify, true)
         val cccd = notify.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
-        val value = if (notify.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
-            BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        val value = if (endpoints.isIndication || (notify.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0))
+            BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         if (cccd == null) { fail("The scale has no notification descriptor."); return }
         if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(cccd, value)
         else { @Suppress("DEPRECATION") cccd.value = value; @Suppress("DEPRECATION") g.writeDescriptor(cccd) }
+
+        endpoints.secondaryNotifyUuid?.let { secUuid ->
+            val secChar = g.getService(StandardScaleProtocol.SERVICE_BCS)?.getCharacteristic(secUuid)
+            if (secChar != null) {
+                g.setCharacteristicNotification(secChar, true)
+                val secCccd = secChar.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
+                secCccd?.let {
+                    val secVal = if (endpoints.secondaryIsIndication) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(it, secVal)
+                    else { @Suppress("DEPRECATION") it.value = secVal; @Suppress("DEPRECATION") g.writeDescriptor(it) }
+                }
+            }
+        }
     }
 
     private fun onDisconnected() {
@@ -369,9 +430,16 @@ class ScaleManager(private val context: Context) {
 
     private fun onData(bytes: ByteArray) {
         log("rx", VitafitProtocol.hex(bytes))
-        for (frame in assembler.feed(bytes)) {
-            val parsed = VitafitProtocol.parse(frame) ?: continue
-            apply(machine.onFrame(parsed, System.currentTimeMillis()))
+        if (activeDriver is VitafitScaleDriver) {
+            for (frame in assembler.feed(bytes)) {
+                val parsed = VitafitProtocol.parse(frame) ?: continue
+                apply(machine.onFrame(parsed, System.currentTimeMillis()))
+            }
+        } else {
+            val readings = activeDriver.parseData(bytes, units)
+            for (r in readings) {
+                apply(machine.onReading(r, System.currentTimeMillis(), activeDriver))
+            }
         }
     }
 

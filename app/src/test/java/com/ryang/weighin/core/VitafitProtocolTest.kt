@@ -51,7 +51,8 @@ class VitafitProtocolTest {
     @Test fun `commands match the vendor app's hello sequence`() {
         assertArrayEquals(hex("a5 05 26 33 00 10 aa"), VitafitProtocol.hello()[0])
         assertArrayEquals(hex("a5 04 26 44 66 aa"), VitafitProtocol.hello()[1])
-        assertArrayEquals(hex("a5 05 26 17 01 35 aa"), VitafitProtocol.hello()[2])
+        assertArrayEquals(hex("a5 05 26 17 01 35 aa"), VitafitProtocol.hello(UnitSystem.METRIC)[2])
+        assertArrayEquals(hex("a5 05 26 17 02 36 aa"), VitafitProtocol.hello(UnitSystem.IMPERIAL)[2])
     }
 
     @Test fun `scaleFrame round trips through parse`() {

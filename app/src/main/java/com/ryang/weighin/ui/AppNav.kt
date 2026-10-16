@@ -1,5 +1,8 @@
 package com.ryang.weighin.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -61,8 +64,8 @@ fun AppNav(openPrivacy: StateFlow<Boolean>, onPrivacyHandled: () -> Unit) {
     val wantsPrivacy by openPrivacy.collectAsStateWithLifecycle()
 
     // listen for the scale while the app is on screen and a scale is paired
-    LifecycleResumeEffect(s.scaleAddress, s.profileSet) {
-        if (s.profileSet && s.scaleAddress != null) c.scale.startListening(s.scaleAddress, s.scaleName)
+    LifecycleResumeEffect(s.scaleAddress, s.profileSet, s.units) {
+        if (s.profileSet && s.scaleAddress != null) c.scale.startListening(s.scaleAddress, s.scaleName, s.units)
         onPauseOrDispose { c.scale.stopListening() }
     }
 
@@ -93,10 +96,20 @@ fun AppNav(openPrivacy: StateFlow<Boolean>, onPrivacyHandled: () -> Unit) {
                         NavigationBarItem(
                             selected = route == tab.route,
                             onClick = {
-                                nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
+                                if (tab.route == Tab.HOME.route) {
+                                    if (!nav.popBackStack(Tab.HOME.route, inclusive = false)) {
+                                        nav.navigate(Tab.HOME.route) {
+                                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    }
+                                } else {
+                                    nav.navigate(tab.route) {
+                                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
                                 }
                             },
                             icon = { Icon(tab.icon, null) },
@@ -106,12 +119,26 @@ fun AppNav(openPrivacy: StateFlow<Boolean>, onPrivacyHandled: () -> Unit) {
                 }
             },
         ) { padding ->
-            NavHost(nav, startDestination = Tab.HOME.route, modifier = Modifier.padding(padding).consumeWindowInsets(padding)) {
+            NavHost(
+                nav,
+                startDestination = Tab.HOME.route,
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
+                enterTransition = { fadeIn(animationSpec = tween(120)) },
+                exitTransition = { fadeOut(animationSpec = tween(120)) },
+                popEnterTransition = { fadeIn(animationSpec = tween(120)) },
+                popExitTransition = { fadeOut(animationSpec = tween(120)) },
+            ) {
                 composable(Tab.HOME.route) {
                     HomeScreen(
                         onOpenSettings = { nav.navigate("settings") },
                         onOpenPair = { nav.navigate("pair") },
-                        onOpenTrends = { nav.navigate(Tab.TRENDS.route) { launchSingleTop = true } },
+                        onOpenTrends = {
+                            nav.navigate(Tab.TRENDS.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
                         onOpenHealthSettings = { nav.navigate("settings") },
                     )
                 }

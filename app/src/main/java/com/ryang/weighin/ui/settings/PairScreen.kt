@@ -79,7 +79,7 @@ fun PairScreen(onBack: () -> Unit) {
             else -> {
                 Text(
                     "Step on the scale with bare feet and keep standing there. It only shows up here while it is awake. " +
-                        "Close the Vitafit app first, because a scale talks to one phone at a time.",
+                        "Close manufacturer apps (like Vitafit or Renpho) first, because a scale talks to one app/phone at a time.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -113,9 +113,12 @@ private fun DeviceRow(d: FoundDevice, onPick: () -> Unit) {
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(d.name ?: "Unnamed device", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            val hint = d.brandHint?.let { "$it  ·  " }
+                ?: if (d.likely) "Looks like your scale  ·  "
+                else if (d.hasScaleService) "Smart scale service  ·  "
+                else ""
             Text(
-                (if (d.likely) "Looks like your scale  ·  " else if (d.hasScaleService) "Same Bluetooth service as the scale  ·  " else "") +
-                    "${d.address}  ·  signal ${d.rssi} dBm",
+                hint + "${d.address}  ·  signal ${d.rssi} dBm",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

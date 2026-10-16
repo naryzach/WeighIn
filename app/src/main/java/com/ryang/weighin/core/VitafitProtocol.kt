@@ -27,7 +27,17 @@ object VitafitProtocol {
 
     const val TYPE_WEIGHT = 0x10
     const val TYPE_IMPEDANCE = 0x11
+    const val TYPE_UNIT = 0x17
     private const val FLAG_STABLE = 0x02
+
+    const val UNIT_KG: Byte = 0x01
+    const val UNIT_LB: Byte = 0x02
+    const val UNIT_ST: Byte = 0x03
+
+    fun unitByte(units: UnitSystem): Byte = when (units) {
+        UnitSystem.METRIC -> UNIT_KG
+        UnitSystem.IMPERIAL -> UNIT_LB
+    }
 
     sealed interface Frame {
         /** Live weight; [stable] turns true once the scale has settled on a value. */
@@ -58,11 +68,17 @@ object VitafitProtocol {
         return frame
     }
 
-    /** What the vendor app sends right after connecting; none of it carries a time or user data. */
-    fun hello(): List<ByteArray> = listOf(
+    /** Display unit command (0x01 kg, 0x02 lb, 0x03 st). */
+    fun unitCommand(units: UnitSystem): ByteArray = command(TYPE_UNIT, byteArrayOf(unitByte(units)))
+
+    /**
+     * What the vendor app sends right after connecting; none of it carries a time or user data.
+     * The unit command sets the scale's physical display unit (0x01 kg, 0x02 lb).
+     */
+    fun hello(units: UnitSystem = UnitSystem.METRIC): List<ByteArray> = listOf(
         command(0x33, byteArrayOf(0x00)),
         command(0x44),
-        command(0x17, byteArrayOf(0x01)),
+        unitCommand(units),
     )
 
     /** Acknowledges the stable weight; the scale then runs the impedance measurement. */

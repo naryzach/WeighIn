@@ -65,6 +65,7 @@ def selftest():
     assert command(0x33, b"\x00") == bytes.fromhex("a50526330010aa")
     assert command(0x44) == bytes.fromhex("a504264466aa")
     assert command(0x17, b"\x01") == bytes.fromhex("a50526170135aa")
+    assert command(0x17, b"\x02") == bytes.fromhex("a50526170236aa")
     print("frame code OK")
 
 
@@ -91,11 +92,13 @@ async def scan_only(seconds):
     print(f"{len(found)} devices")
 
 
-async def run(wait_seconds, address):
+async def run(wait_seconds, address, unit="kg"):
     from bleak import BleakClient, BleakScanner
 
+    unit_byte = { "kg": b"\x01", "lb": b"\x02", "st": b"\x03" }.get(unit.lower(), b"\x01")
     log = Log()
     log(f"log file: {log.path}")
+    log(f"scale display unit requested: {unit}")
     hit = asyncio.get_event_loop().create_future()
 
     def on_seen(device, adv):
@@ -170,7 +173,7 @@ async def run(wait_seconds, address):
             await asyncio.sleep(20)
             return 2
         await client.start_notify(NOTIFY, lambda c, d: on_notify(client, c, d))
-        for frame in (command(0x33, b"\x00"), command(0x44), command(0x17, b"\x01")):
+        for frame in (command(0x33, b"\x00"), command(0x44), command(0x17, unit_byte)):
             await send(client, frame)
         try:
             await asyncio.wait_for(done.wait(), 40)
@@ -185,6 +188,7 @@ def main():
     ap.add_argument("--scan", action="store_true", help="list nearby BLE devices and exit")
     ap.add_argument("--selftest", action="store_true", help="check the frame code and exit")
     ap.add_argument("--address", help="connect to this device address instead of looking for a Vitafit name")
+    ap.add_argument("--unit", choices=["kg", "lb", "st"], default="kg", help="scale display unit (default: kg)")
     ap.add_argument("--wait", type=int, default=90, help="seconds to wait for the scale to wake up (default 90)")
     args = ap.parse_args()
     if args.selftest:
@@ -193,7 +197,7 @@ def main():
     if args.scan:
         asyncio.run(scan_only(15))
         return 0
-    return asyncio.run(run(args.wait, args.address)) or 0
+    return asyncio.run(run(args.wait, args.address, args.unit)) or 0
 
 
 if __name__ == "__main__":

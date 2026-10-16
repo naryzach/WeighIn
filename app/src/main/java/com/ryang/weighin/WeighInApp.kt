@@ -67,6 +67,9 @@ class AppContainer(app: Application) {
         scope.launch {
             scale.results.collect { r -> _saved.emit(repo.saveFromScale(r)) }
         }
+        scope.launch {
+            settings.flow.collect { s -> scale.units = s.units }
+        }
     }
 
     /** Sync soon: a short delay lets a quick "undo" cancel out before anything leaves the phone. */

@@ -5,6 +5,7 @@ package com.ryang.weighin.core
  * impedance, done. Pure (frames and a clock in, effects out) so it is tested without a scale.
  */
 class WeighInMachine(
+    private val units: UnitSystem = UnitSystem.METRIC,
     /**
      * How long to wait for the impedance after acknowledging the weight before settling for weight alone. How
      * long the scale takes is not documented (the openScale handler gives up after 6 s), and impedance scales
@@ -29,13 +30,23 @@ class WeighInMachine(
 
     val isDone: Boolean get() = phase == Phase.DONE
 
-    fun onConnected(): List<Effect> = VitafitProtocol.hello().map { Effect.Send(it) }
+    fun onConnected(driver: ScaleDriver = VitafitScaleDriver): List<Effect> =
+        driver.onConnected(units).map { Effect.Send(it) }
+
+    fun onReading(reading: ScaleReading, nowMs: Long, driver: ScaleDriver = VitafitScaleDriver): List<Effect> {
+        if (phase == Phase.DONE) return emptyList()
+        return when (reading) {
+            is ScaleReading.Weight -> onWeight(reading.kg, reading.stable, nowMs, driver.ackWeight())
+            is ScaleReading.Impedance -> onImpedance(reading.ohm, driver.ackImpedance())
+            is ScaleReading.Complete -> onComplete(reading.kg, reading.ohm)
+        }
+    }
 
     fun onFrame(frame: VitafitProtocol.Frame, nowMs: Long): List<Effect> {
         if (phase == Phase.DONE) return emptyList()
         return when (frame) {
-            is VitafitProtocol.Frame.Weight -> onWeight(frame, nowMs)
-            is VitafitProtocol.Frame.Impedance -> onImpedance(frame)
+            is VitafitProtocol.Frame.Weight -> onWeight(frame.kg, frame.stable, nowMs, VitafitProtocol.ackWeight())
+            is VitafitProtocol.Frame.Impedance -> onImpedance(frame.ohm, VitafitProtocol.ackImpedance())
             is VitafitProtocol.Frame.Other -> emptyList()
         }
     }
@@ -47,21 +58,36 @@ class WeighInMachine(
         return listOf(Effect.Done(WeighInResult(latchedKg, null)))
     }
 
-    private fun onWeight(f: VitafitProtocol.Frame.Weight, nowMs: Long): List<Effect> {
+    private fun onWeight(kg: Double, stable: Boolean, nowMs: Long, ack: ByteArray?): List<Effect> {
         if (phase == Phase.MEASURING) return emptyList()
-        if (f.kg < MIN_KG || f.kg > MAX_KG) return emptyList()
-        if (!f.stable) return listOf(Effect.Live(f.kg, false))
+        if (kg < MIN_KG || kg > MAX_KG) return emptyList()
+        if (!stable) return listOf(Effect.Live(kg, false))
         phase = Phase.MEASURING
-        latchedKg = f.kg
+        latchedKg = kg
         latchedAt = nowMs
-        return listOf(Effect.Live(f.kg, true), Effect.Send(VitafitProtocol.ackWeight()), Effect.Measuring(f.kg))
+        val effects = mutableListOf<Effect>(Effect.Live(kg, true))
+        if (ack != null) effects += Effect.Send(ack)
+        effects += Effect.Measuring(kg)
+        return effects
     }
 
-    private fun onImpedance(f: VitafitProtocol.Frame.Impedance): List<Effect> {
+    private fun onImpedance(ohmRaw: Int, ack: ByteArray?): List<Effect> {
         if (phase != Phase.MEASURING) return emptyList()
         phase = Phase.DONE
-        val ohm = f.ohm.takeIf { it > 0 }
-        return listOf(Effect.Send(VitafitProtocol.ackImpedance()), Effect.Done(WeighInResult(latchedKg, ohm)))
+        val ohm = ohmRaw.takeIf { it > 0 }
+        val effects = mutableListOf<Effect>()
+        if (ack != null) effects += Effect.Send(ack)
+        effects += Effect.Done(WeighInResult(latchedKg, ohm))
+        return effects
+    }
+
+    private fun onComplete(kg: Double, ohmRaw: Int?): List<Effect> {
+        if (phase == Phase.DONE) return emptyList()
+        if (kg < MIN_KG || kg > MAX_KG) return emptyList()
+        phase = Phase.DONE
+        latchedKg = kg
+        val ohm = ohmRaw?.takeIf { it > 0 }
+        return listOf(Effect.Live(kg, true), Effect.Done(WeighInResult(kg, ohm)))
     }
 
     companion object {

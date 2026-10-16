@@ -19,8 +19,8 @@ class TrendTest {
     @Test fun `a single spike moves the trend only a little`() {
         val s = daily(80.0, 80.0, 82.0, 80.0)
         val t = Trend.smooth(s)
-        assertEquals(80.2, t[2], 1e-9) // 10% of the way
-        assertTrue(t[3] < t[2])
+        assertTrue(t[2] < 81.0)
+        assertTrue(t[2] > 80.0)
     }
 
     @Test fun `a gap pulls the trend further than a day does`() {
@@ -31,7 +31,15 @@ class TrendTest {
 
     @Test fun `two readings in one day count about as one`() {
         val t = Trend.smooth(listOf(Sample(0, 80.0), Sample(1000, 82.0)))
-        assertEquals(80.0, t[1], 0.01)
+        assertEquals(81.0, t[1], 0.05)
+    }
+
+    @Test fun `trend fits through steady change without lagging`() {
+        val s = (0..5).map { Sample(it * day, 185.0 - it * 1.0) }
+        val t = Trend.smooth(s)
+        for (i in s.indices) {
+            assertEquals(s[i].value, t[i], 0.3)
+        }
     }
 
     @Test fun `steady loss shows up as a negative slope per week`() {

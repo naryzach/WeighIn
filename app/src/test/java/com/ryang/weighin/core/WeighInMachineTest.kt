@@ -18,6 +18,12 @@ class WeighInMachineTest {
         assertArrayEquals(VitafitProtocol.hello()[0], sent[0])
     }
 
+    @Test fun `connecting in imperial mode sends imperial hello sequence`() {
+        val sent = WeighInMachine(units = UnitSystem.IMPERIAL).onConnected().sent()
+        assertEquals(3, sent.size)
+        assertArrayEquals(VitafitProtocol.hello(UnitSystem.IMPERIAL)[2], sent[2])
+    }
+
     @Test fun `full weigh-in ends with weight and impedance`() {
         val m = WeighInMachine()
         val live = m.onFrame(weight(80.2, false), 0)
