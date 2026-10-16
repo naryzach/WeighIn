@@ -1,9 +1,9 @@
-# WeighIn
+﻿# WeighIn
 
 An Android app for a **Vitafit Bluetooth body-fat scale** that talks to the scale directly (no account, no cloud) and
 shares weigh-ins with **Google Health** through **Health Connect**.
 
-Kotlin, Jetpack Compose, Room, DataStore. Package `com.ryang.weighin` (debug builds: `.debug`).
+Kotlin, Jetpack Compose, Room, DataStore. Package `com.naryzach.weighin` (debug builds: `.debug`).
 
 ## What it does
 
