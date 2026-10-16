@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.core
+package com.naryzach.weighin.core
 
 import java.util.UUID
 
@@ -196,10 +196,6 @@ object ScaleDrivers {
                 val r = RenphoProtocol.parseAdvertisement(it)
                 if (r != null) return r
             }
-        }
-        if (manufacturerData != null) {
-            val r = RenphoProtocol.parseAdvertisement(manufacturerData)
-            if (r != null) return r
         }
         return null
     }

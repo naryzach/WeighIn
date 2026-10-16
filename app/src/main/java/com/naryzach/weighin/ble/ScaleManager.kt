@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.ble
+package com.naryzach.weighin.ble
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -246,20 +246,7 @@ class ScaleManager(private val context: Context) {
         }
         if (listening && gatt == null && !simulating && System.currentTimeMillis() >= cooldownUntil) {
             val match = address == targetAddress || (targetAddress == null && name != null && name == targetName)
-            if (match) {
-                val bcastReading = ScaleDrivers.parseAdvertisement(
-                    r.scanRecord?.serviceData?.mapKeys { it.key.uuid },
-                    r.scanRecord?.manufacturerSpecificData?.let { msd ->
-                        if (msd.size() > 0) msd.valueAt(0) else null
-                    },
-                )
-                if (bcastReading != null) {
-                    log("rx-bcast", "advertisement reading from ${name ?: address}")
-                    apply(machine.onReading(bcastReading, System.currentTimeMillis(), activeDriver))
-                } else {
-                    connect(r.device)
-                }
-            }
+            if (match) connect(r.device)
         }
     }
 
@@ -311,6 +298,7 @@ class ScaleManager(private val context: Context) {
         simulating = false
         gatt?.let { g -> runCatching { g.disconnect() }; runCatching { g.close() } }
         gatt = null
+        activeDriver = VitafitScaleDriver
     }
 
     private fun fail(message: String) {
