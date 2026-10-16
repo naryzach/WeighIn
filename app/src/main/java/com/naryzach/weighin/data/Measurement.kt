@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.data
+package com.naryzach.weighin.data
 
 import androidx.room.Dao
 import androidx.room.Database
@@ -68,10 +68,10 @@ interface MeasurementDao {
     suspend fun updateAll(list: List<Measurement>)
 
     @Query("DELETE FROM measurements WHERE id = :id")
-    suspend fun hardDelete(id: Long)
+    suspend fun hardDelete(id: Long): Int
 
     @Query("DELETE FROM measurements")
-    suspend fun deleteEverything()
+    suspend fun deleteEverything(): Int
 
     /** Rows Health Connect has not seen in their current form, tombstones included. */
     @Query("SELECT * FROM measurements WHERE rev != hcRev ORDER BY timeMs ASC")
@@ -81,11 +81,11 @@ interface MeasurementDao {
     fun observePendingCount(): Flow<Int>
 
     @Query("UPDATE measurements SET hcRev = :rev WHERE id = :id AND rev = :rev")
-    suspend fun markSynced(id: Long, rev: Long)
+    suspend fun markSynced(id: Long, rev: Long): Int
 
     /** Makes every row pending again; the rev bump matters because Health Connect ignores a version it already has. */
     @Query("UPDATE measurements SET hcRev = 0, rev = rev + 1 WHERE deleted = 0")
-    suspend fun resendAll()
+    suspend fun resendAll(): Int
 
     @Query("SELECT COUNT(*) FROM measurements WHERE timeMs = :timeMs AND ABS(weightKg - :weightKg) < 0.005 AND deleted = 0")
     suspend fun countSame(timeMs: Long, weightKg: Double): Int

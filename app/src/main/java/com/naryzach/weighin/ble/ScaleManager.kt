@@ -383,8 +383,15 @@ class ScaleManager(private val context: Context) {
         val value = if (endpoints.isIndication || (notify.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0))
             BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         if (cccd == null) { fail("The scale has no notification descriptor."); return }
-        if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(cccd, value)
-        else { @Suppress("DEPRECATION") cccd.value = value; @Suppress("DEPRECATION") g.writeDescriptor(cccd) }
+        if (Build.VERSION.SDK_INT >= 33) {
+            g.writeDescriptor(cccd, value)
+        } else {
+            @Suppress("DEPRECATION")
+            run {
+                cccd.value = value
+                g.writeDescriptor(cccd)
+            }
+        }
 
         endpoints.secondaryNotifyUuid?.let { secUuid ->
             val secChar = g.getService(StandardScaleProtocol.SERVICE_BCS)?.getCharacteristic(secUuid)
@@ -393,8 +400,15 @@ class ScaleManager(private val context: Context) {
                 val secCccd = secChar.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
                 secCccd?.let {
                     val secVal = if (endpoints.secondaryIsIndication) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    if (Build.VERSION.SDK_INT >= 33) g.writeDescriptor(it, secVal)
-                    else { @Suppress("DEPRECATION") it.value = secVal; @Suppress("DEPRECATION") g.writeDescriptor(it) }
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        g.writeDescriptor(it, secVal)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        run {
+                            it.value = secVal
+                            g.writeDescriptor(it)
+                        }
+                    }
                 }
             }
         }
