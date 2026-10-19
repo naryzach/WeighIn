@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.data
+package com.naryzach.weighin.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
@@ -34,6 +34,8 @@ data class Settings(
     /** Also write lean mass, body water and metabolic rate (Google Health does not read them; other apps may). */
     val healthExtras: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val trendsMetric: String = "WEIGHT",
+    val trendsRange: String = "MONTH",
 ) {
     fun ageAt(timeMs: Long): Int {
         val birth = birthEpochDay?.let { LocalDate.ofEpochDay(it) } ?: return DEFAULT_AGE
@@ -61,6 +63,8 @@ class SettingsStore(private val context: Context) {
         val healthConnect = booleanPreferencesKey("health_connect")
         val healthExtras = booleanPreferencesKey("health_extras")
         val theme = stringPreferencesKey("theme")
+        val trendsMetric = stringPreferencesKey("trends_metric")
+        val trendsRange = stringPreferencesKey("trends_range")
     }
 
     val flow: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
@@ -79,6 +83,8 @@ class SettingsStore(private val context: Context) {
             healthConnect = this[K.healthConnect] ?: d.healthConnect,
             healthExtras = this[K.healthExtras] ?: d.healthExtras,
             themeMode = this[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: d.themeMode,
+            trendsMetric = this[K.trendsMetric] ?: d.trendsMetric,
+            trendsRange = this[K.trendsRange] ?: d.trendsRange,
         )
     }
 
@@ -96,6 +102,8 @@ class SettingsStore(private val context: Context) {
             p[K.healthConnect] = s.healthConnect
             p[K.healthExtras] = s.healthExtras
             p[K.theme] = s.themeMode.name
+            p[K.trendsMetric] = s.trendsMetric
+            p[K.trendsRange] = s.trendsRange
         }
     }
 

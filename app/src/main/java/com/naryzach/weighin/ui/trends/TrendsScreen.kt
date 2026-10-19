@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +43,9 @@ import com.naryzach.weighin.ui.components.StatTile
 import com.naryzach.weighin.ui.components.TrendChart
 import java.util.Locale
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+
 private const val DAY_MS = 86_400_000L
 
 private enum class Range(val shortLabel: String, val fullLabel: String, val days: Int?) {
@@ -61,8 +63,14 @@ fun TrendsScreen() {
     val settings by c.settingsState.collectAsStateWithLifecycle()
     val analysis by c.analysis.collectAsStateWithLifecycle()
     val s = settings ?: return
-    var metric by rememberSaveable { mutableStateOf(Metric.WEIGHT) }
-    var range by rememberSaveable { mutableStateOf(Range.MONTH) }
+    val scope = rememberCoroutineScope()
+
+    val metric = remember(s.trendsMetric) {
+        runCatching { Metric.valueOf(s.trendsMetric) }.getOrDefault(Metric.WEIGHT)
+    }
+    val range = remember(s.trendsRange) {
+        runCatching { Range.valueOf(s.trendsRange) }.getOrDefault(Range.MONTH)
+    }
     var metricExpanded by remember { mutableStateOf(false) }
     var rangeExpanded by remember { mutableStateOf(false) }
 
@@ -153,8 +161,8 @@ fun TrendsScreen() {
                                     }
                                 } else null,
                                 onClick = {
-                                    metric = m
                                     metricExpanded = false
+                                    scope.launch { c.settings.update { it.copy(trendsMetric = m.name) } }
                                 },
                                 enabled = enough,
                             )
@@ -220,8 +228,8 @@ fun TrendsScreen() {
                                     }
                                 } else null,
                                 onClick = {
-                                    range = r
                                     rangeExpanded = false
+                                    scope.launch { c.settings.update { it.copy(trendsRange = r.name) } }
                                 },
                             )
                         }
