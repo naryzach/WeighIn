@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.ui.settings
+package com.naryzach.weighin.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,6 +11,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,14 +58,43 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             Text("Diagnostics", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
         Text("State: ${describe(state)}", style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { c.scale.simulate() }) { Text("Simulate") }
-            OutlinedButton(onClick = { c.scale.simulate(slowdown = 4) }) { Text("Slowly") }
-            OutlinedButton(onClick = {
-                clipboard.setText(AnnotatedString(log.joinToString("\n")))
-                scope.launch { snackbar.showSnackbar("Log copied.") }
-            }) { Text("Copy") }
-            OutlinedButton(onClick = { c.scale.clearLog() }) { Text("Clear") }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                onClick = { c.scale.simulate() },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text("Simulate")
+            }
+            OutlinedButton(
+                onClick = { c.scale.simulate(slowdown = 4) },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text("Slowly")
+            }
+            OutlinedButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(log.joinToString("\n")))
+                    scope.launch { snackbar.showSnackbar("Log copied.") }
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text("Copy")
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(
+                onClick = { c.scale.clearLog() },
+                enabled = log.isNotEmpty(),
+            ) {
+                Icon(
+                    Icons.Filled.DeleteOutline,
+                    contentDescription = "Clear log",
+                    tint = if (log.isNotEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                )
+            }
         }
         Text(
             "The simulation runs the same code as a real scale (frame parsing, the weigh-in steps, body composition, saving and Health Connect) without Bluetooth. It does add a reading to your history.",
