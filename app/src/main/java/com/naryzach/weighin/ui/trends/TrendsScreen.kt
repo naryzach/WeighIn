@@ -48,13 +48,13 @@ import kotlinx.coroutines.launch
 
 private const val DAY_MS = 86_400_000L
 
-private enum class Range(val shortLabel: String, val fullLabel: String, val days: Int?) {
-    WEEK("1W", "1 Week", 7),
-    MONTH("1M", "1 Month", 30),
-    QUARTER("3M", "3 Months", 90),
-    HALF("6M", "6 Months", 182),
-    YEAR("1Y", "1 Year", 365),
-    ALL("All", "All Time", null),
+private enum class Range(val fullLabel: String, val days: Int?) {
+    WEEK("1 Week", 7),
+    MONTH("1 Month", 30),
+    QUARTER("3 Months", 90),
+    HALF("6 Months", 182),
+    YEAR("1 Year", 365),
+    ALL("All Time", null),
 }
 
 @Composable
@@ -214,7 +214,7 @@ fun TrendsScreen() {
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        "${r.fullLabel} (${r.shortLabel})",
+                                        r.fullLabel,
                                         fontWeight = if (range == r) FontWeight.Bold else FontWeight.Normal,
                                     )
                                 },
