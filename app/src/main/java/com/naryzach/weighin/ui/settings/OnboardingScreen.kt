@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.ui.settings
+package com.naryzach.weighin.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,7 +33,7 @@ fun OnboardingScreen() {
     ) {
         Text("Welcome to WeighIn", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Your Vitafit scale sends two things: your weight and how much your body resists a tiny electrical current. " +
+            "Your scale sends two things: your weight and how much your body resists a tiny electrical current. " +
                 "WeighIn turns that into body fat, lean mass and water using published equations, which need a few facts about you. " +
                 "They stay on this phone.",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,

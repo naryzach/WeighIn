@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.ui.home
+package com.naryzach.weighin.ui.home
 
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothDisabled
@@ -35,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -177,8 +179,45 @@ private fun ScaleCard(
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             !paired -> {
-                Header(Icons.Filled.MonitorWeight, "Connect your Vitafit scale")
+                Header(Icons.Filled.MonitorWeight, "Connect your scale")
                 Body("Pair it once and every weigh-in lands here by itself, with no account and no cloud in between.")
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "Supported scales",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            "• Vitafit / Fitdays (VT701, Senssun, Runstar, Wellue)\n" +
+                            "• Renpho / Yolanda (Elis, QN-Scale, ES series)\n" +
+                            "• Xiaomi Mi Scale (Scale 1 & Body Composition Scale 2)\n" +
+                            "• Standard Bluetooth SIG scales (Beurer, Sanitas, A&D, Omron)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Other scales",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            "Other Bluetooth scales using open or standard BLE protocols may connect automatically. Proprietary or cloud-locked scales (such as Garmin, Withings, or Fitbit) require custom protocol support; you can record their Bluetooth traffic via Diagnostics in Settings to help add drivers.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 Button(onClick = onSetup) { Text("Set up scale") }
             }
             state is ScaleState.NeedsPermission -> {

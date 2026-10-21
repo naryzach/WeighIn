@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.ui.settings
+package com.naryzach.weighin.ui.settings
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -143,7 +143,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpenPair: () -> Unit, onOpenDiagnostics
         SectionCard(title = "About") {
             Text("WeighIn ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
             Text(
-                "Talks to Vitafit Bluetooth scales directly, with no account. The scale's message format was worked out by the openScale project.",
+                "Talks to supported Bluetooth scales (Vitafit, Renpho, Xiaomi, and standard Bluetooth scales) directly, with no account. Reverse engineering inspired by the openScale project.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(onClick = onOpenPrivacy) { Text("What this app stores and shares") }
