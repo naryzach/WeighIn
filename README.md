@@ -1,9 +1,17 @@
-﻿# WeighIn
+# WeighIn
 
 An Android app for a **Vitafit Bluetooth body-fat scale** that talks to the scale directly (no account, no cloud) and
 shares weigh-ins with **Google Health** through **Health Connect**.
 
 Kotlin, Jetpack Compose, Room, DataStore. Package `com.naryzach.weighin` (debug builds: `.debug`).
+
+<p>
+  <img src="docs/play-store/screenshots/01-home.png" alt="Home" width="200">
+  <img src="docs/play-store/screenshots/03-trends.png" alt="Trends" width="200">
+  <img src="docs/play-store/screenshots/02-history.png" alt="History" width="200">
+  <img src="docs/play-store/screenshots/05-add-entry.png" alt="Add an entry" width="200">
+  <img src="docs/play-store/screenshots/04-settings-sync.png" alt="Settings and sync" width="200">
+</p>
 
 ## What it does
 
@@ -45,22 +53,24 @@ remove. WeighIn only writes; it never reads from Health Connect.
 
 ## Build
 
-```powershell
-$env:JAVA_HOME = "C:\Users\ryang\.jdks\jbr-21.0.11"
-.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug
+```
+gradlew.bat :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug
 ```
 
-AGP 8.9.3 / Gradle 8.14.5 / compileSdk 36 (Health Connect 1.1.0 needs them). The release APK is signed with the debug
-key for sideloading. Unit tests cover the protocol, the weigh-in state machine, body composition, trend maths, CSV
-and units.
+Use JDK 21 (set `JAVA_HOME` if it is not the default); on Linux or macOS run `sh ./gradlew` instead of `gradlew.bat`.
+Android Gradle Plugin 9.4, Gradle 9.6, Kotlin 2.2, compileSdk 36, minSdk 26, Health Connect client 1.1.0. The release
+APK is signed with the debug key for sideloading. The 64 unit tests cover the protocol, the weigh-in state machine,
+body composition, trend maths, CSV and units.
 
 ## Checking a real scale from the PC
 
+Needs Python 3 (on Windows `py` works in place of `python`).
+
 ```
-py -m pip install bleak
-py tools/scale_probe.py --selftest   # frame code, no Bluetooth
-py tools/scale_probe.py              # step on the scale; it connects and runs a weigh-in, log in tools/probe-logs/
-py tools/scale_probe.py --scan       # list nearby BLE devices (stand on the scale to spot a differently named one)
+python -m pip install bleak
+python tools/scale_probe.py --selftest   # frame code, no Bluetooth
+python tools/scale_probe.py              # step on the scale; it connects and runs a weigh-in, log in tools/probe-logs/
+python tools/scale_probe.py --scan       # list nearby BLE devices (stand on the scale to spot a differently named one)
 ```
 
 ## Verified and not verified
