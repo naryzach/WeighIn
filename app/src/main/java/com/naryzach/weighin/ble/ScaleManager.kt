@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
@@ -485,7 +486,7 @@ class ScaleManager(private val context: Context) {
         val type = if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         val ok = if (Build.VERSION.SDK_INT >= 33) {
-            g.writeCharacteristic(c, next, type) == BluetoothGatt.GATT_SUCCESS
+            g.writeCharacteristic(c, next, type) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION") run { c.writeType = type; c.value = next; g.writeCharacteristic(c) }
         }

@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.core
+package com.naryzach.weighin.core
 
 import com.naryzach.weighin.data.Measurement
 import org.junit.Assert.assertEquals
@@ -72,7 +72,7 @@ class MeasurementCsvTest {
     }
 
     @Test fun `byte order mark and quotes are handled`() {
-        val csv = "﻿date,weight_kg,note\n2026-09-01 07:10,80,\"said \"\"hi\"\", ok\"\n"
+        val csv = "\uFEFFdate,weight_kg,note\n2026-09-01 07:10,80,\"said \"\"hi\"\", ok\"\n"
         val p = MeasurementCsv.parse(csv, UnitSystem.METRIC, zone)
         assertEquals("said \"hi\", ok", p.rows.single().note)
     }

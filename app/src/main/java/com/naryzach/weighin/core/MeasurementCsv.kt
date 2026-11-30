@@ -1,4 +1,4 @@
-﻿package com.naryzach.weighin.core
+package com.naryzach.weighin.core
 
 import com.naryzach.weighin.data.Measurement
 import com.naryzach.weighin.data.SOURCE_IMPORT
@@ -38,7 +38,7 @@ object MeasurementCsv {
     data class Parsed(val rows: List<Measurement>, val skipped: Int, val problem: String? = null)
 
     fun parse(text: String, defaultUnits: UnitSystem, zone: ZoneId = ZoneId.systemDefault()): Parsed {
-        val lines = text.removePrefix("﻿").lines().filter { it.isNotBlank() }
+        val lines = text.removePrefix("\uFEFF").lines().filter { it.isNotBlank() }
         if (lines.size < 2) return Parsed(emptyList(), 0, "The file has no rows.")
         val delimiter = listOf(',', ';', '\t').maxByOrNull { d -> lines[0].count { it == d } } ?: ','
         val header = splitLine(lines[0], delimiter).map { it.trim().lowercase(Locale.ROOT) }
