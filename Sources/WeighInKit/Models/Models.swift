@@ -124,14 +124,14 @@ public enum BodyComposition {
             ? -10.68 + 0.65 * h2r + 0.26 * weightKg + 0.02 * r
             : -9.53 + 0.69 * h2r + 0.17 * weightKg + 0.02 * r
 
-        let tbwLitres: Double = isMale
+        let tbwLiters: Double = isMale
             ? 1.20 + 0.45 * h2r + 0.18 * weightKg
             : 3.75 + 0.45 * h2r + 0.11 * weightKg
 
         let fatPct = (1.0 - ffm / weightKg) * 100.0
-        guard fatPct >= 2.0 && fatPct <= 60.0 && ffm > 0 && tbwLitres > 0 else { return nil }
+        guard fatPct >= 2.0 && fatPct <= 60.0 && ffm > 0 && tbwLiters > 0 else { return nil }
 
-        let waterKg = tbwLitres * 0.99513 // litres to kg at body temperature
+        let waterKg = tbwLiters * 0.99513 // liters to kg at body temperature
 
         return BodyComp(
             fatPercent: fatPct,
