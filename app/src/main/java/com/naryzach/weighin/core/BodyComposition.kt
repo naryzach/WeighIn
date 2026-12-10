@@ -40,11 +40,11 @@ object BodyComposition {
         val male = p.sex == Sex.MALE
         val ffm = if (male) -10.68 + 0.65 * h2r + 0.26 * weightKg + 0.02 * r
         else -9.53 + 0.69 * h2r + 0.17 * weightKg + 0.02 * r
-        val tbwLitres = if (male) 1.20 + 0.45 * h2r + 0.18 * weightKg else 3.75 + 0.45 * h2r + 0.11 * weightKg
+        val tbwLiters = if (male) 1.20 + 0.45 * h2r + 0.18 * weightKg else 3.75 + 0.45 * h2r + 0.11 * weightKg
         val fatPct = (1.0 - ffm / weightKg) * 100.0
         // an equation that lands outside human range means the inputs were off; show nothing rather than nonsense
-        if (fatPct !in 2.0..60.0 || ffm <= 0 || tbwLitres <= 0) return null
-        val water = tbwLitres * 0.99513 // litres to kg at body temperature
+        if (fatPct !in 2.0..60.0 || ffm <= 0 || tbwLiters <= 0) return null
+        val water = tbwLiters * 0.99513 // liters to kg at body temperature
         return BodyComp(
             fatPercent = fatPct,
             fatMassKg = weightKg - ffm,

@@ -60,7 +60,7 @@ gradlew.bat :app:testDebugUnitTest :app:assembleRelease :app:assembleDebug
 Use JDK 21 (set `JAVA_HOME` if it is not the default); on Linux or macOS run `sh ./gradlew` instead of `gradlew.bat`.
 Android Gradle Plugin 9.4, Gradle 9.6, Kotlin 2.2, compileSdk 36, minSdk 26, Health Connect client 1.1.0. The release
 APK is signed with the debug key for sideloading. The 64 unit tests cover the protocol, the weigh-in state machine,
-body composition, trend maths, CSV and units.
+body composition, trend math, CSV and units.
 
 ## Checking a real scale from the PC
 

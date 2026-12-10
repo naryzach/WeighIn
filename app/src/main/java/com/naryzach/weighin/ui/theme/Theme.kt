@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.naryzach.weighin.data.ThemeMode
 
-/** Colours outside the Material scheme: what "good" and "watch this" look like, and the trend line. */
+/** Colors outside the Material scheme: what "good" and "watch this" look like, and the trend line. */
 data class ExtraColors(val good: Color, val warn: Color, val trend: Color, val dots: Color, val goal: Color)
 
 val LocalExtraColors = staticCompositionLocalOf {
