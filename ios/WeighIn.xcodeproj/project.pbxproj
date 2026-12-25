@@ -9,30 +9,54 @@
 /* Begin PBXBuildFile section */
 		A1000001 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000001 /* AppState.swift */; };
 		A1000002 /* WeighInApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000002 /* WeighInApp.swift */; };
-		A1000003 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000003 /* MainTabView.swift */; };
-		A1000004 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000004 /* SettingsView.swift */; };
-		A1000005 /* TrendsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000005 /* TrendsScreen.swift */; };
-		A1000006 /* HistoryScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000006 /* HistoryScreen.swift */; };
-		A1000007 /* HomeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000007 /* HomeScreen.swift */; };
-		A1000008 /* ScalePairView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000008 /* ScalePairView.swift */; };
-		A1000009 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000009 /* Models.swift */; };
-		A100000A /* WeighInRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000A /* WeighInRepository.swift */; };
-		A100000B /* Trend.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B /* Trend.swift */; };
+		A1000003 /* WeighInTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000003 /* WeighInTheme.swift */; };
+		A1000004 /* ScaleManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000004 /* ScaleManager.swift */; };
+		A1000005 /* HealthKitSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000005 /* HealthKitSync.swift */; };
+		A1000006 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000006 /* MainTabView.swift */; };
+		A1000007 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000007 /* OnboardingView.swift */; };
+		A1000008 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000008 /* TodayView.swift */; };
+		A1000009 /* TrendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000009 /* TrendsView.swift */; };
+		A100000A /* TrendChartView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000A /* TrendChartView.swift */; };
+		A100000B /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B /* HistoryView.swift */; };
+		A100000C /* MeasurementEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000C /* MeasurementEditorSheet.swift */; };
+		A100000D /* ProfileFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000D /* ProfileFormView.swift */; };
+		A100000E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000E /* SettingsView.swift */; };
+		A100000F /* ScalePairView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000F /* ScalePairView.swift */; };
+		A1000010 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000010 /* DiagnosticsView.swift */; };
+		A1000011 /* PrivacyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000011 /* PrivacyView.swift */; };
+		A1000012 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000012 /* Models.swift */; };
+		A1000013 /* Trend.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000013 /* Trend.swift */; };
+		A1000014 /* MeasurementCsv.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000014 /* MeasurementCsv.swift */; };
+		A1000015 /* ScaleProtocols.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000015 /* ScaleProtocols.swift */; };
+		A1000016 /* WeighInMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000016 /* WeighInMachine.swift */; };
+		A1000017 /* WeighInRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000017 /* WeighInRepository.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		C1000001 /* WeighIn.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WeighIn.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B1000001 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState.swift"; sourceTree = "<group>"; };
 		B1000002 /* WeighInApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WeighInApp.swift"; sourceTree = "<group>"; };
-		B1000003 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/MainTabView.swift"; sourceTree = "<group>"; };
-		B1000004 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/SettingsView.swift"; sourceTree = "<group>"; };
-		B1000005 /* TrendsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/TrendsScreen.swift"; sourceTree = "<group>"; };
-		B1000006 /* HistoryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/HistoryScreen.swift"; sourceTree = "<group>"; };
-		B1000007 /* HomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/HomeScreen.swift"; sourceTree = "<group>"; };
-		B1000008 /* ScalePairView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/ScalePairView.swift"; sourceTree = "<group>"; };
-		B1000009 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Models/Models.swift"; sourceTree = "<group>"; };
-		B100000A /* WeighInRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Storage/WeighInRepository.swift"; sourceTree = "<group>"; };
-		B100000B /* Trend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Analytics/Trend.swift"; sourceTree = "<group>"; };
+		B1000003 /* WeighInTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Theme/WeighInTheme.swift"; sourceTree = "<group>"; };
+		B1000004 /* ScaleManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BLE/ScaleManager.swift"; sourceTree = "<group>"; };
+		B1000005 /* HealthKitSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Health/HealthKitSync.swift"; sourceTree = "<group>"; };
+		B1000006 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/MainTabView.swift"; sourceTree = "<group>"; };
+		B1000007 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/OnboardingView.swift"; sourceTree = "<group>"; };
+		B1000008 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/TodayView.swift"; sourceTree = "<group>"; };
+		B1000009 /* TrendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/TrendsView.swift"; sourceTree = "<group>"; };
+		B100000A /* TrendChartView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/TrendChartView.swift"; sourceTree = "<group>"; };
+		B100000B /* HistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/HistoryView.swift"; sourceTree = "<group>"; };
+		B100000C /* MeasurementEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/MeasurementEditorSheet.swift"; sourceTree = "<group>"; };
+		B100000D /* ProfileFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/ProfileFormView.swift"; sourceTree = "<group>"; };
+		B100000E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/SettingsView.swift"; sourceTree = "<group>"; };
+		B100000F /* ScalePairView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/ScalePairView.swift"; sourceTree = "<group>"; };
+		B1000010 /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/DiagnosticsView.swift"; sourceTree = "<group>"; };
+		B1000011 /* PrivacyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/PrivacyView.swift"; sourceTree = "<group>"; };
+		B1000012 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Models/Models.swift"; sourceTree = "<group>"; };
+		B1000013 /* Trend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Analytics/Trend.swift"; sourceTree = "<group>"; };
+		B1000014 /* MeasurementCsv.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CSV/MeasurementCsv.swift"; sourceTree = "<group>"; };
+		B1000015 /* ScaleProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BLE/ScaleProtocols.swift"; sourceTree = "<group>"; };
+		B1000016 /* WeighInMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BLE/WeighInMachine.swift"; sourceTree = "<group>"; };
+		B1000017 /* WeighInRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Storage/WeighInRepository.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -77,12 +101,21 @@
 			children = (
 				B1000001 /* AppState.swift */,
 				B1000002 /* WeighInApp.swift */,
-				B1000003 /* MainTabView.swift */,
-				B1000004 /* SettingsView.swift */,
-				B1000005 /* TrendsScreen.swift */,
-				B1000006 /* HistoryScreen.swift */,
-				B1000007 /* HomeScreen.swift */,
-				B1000008 /* ScalePairView.swift */,
+				B1000003 /* WeighInTheme.swift */,
+				B1000004 /* ScaleManager.swift */,
+				B1000005 /* HealthKitSync.swift */,
+				B1000006 /* MainTabView.swift */,
+				B1000007 /* OnboardingView.swift */,
+				B1000008 /* TodayView.swift */,
+				B1000009 /* TrendsView.swift */,
+				B100000A /* TrendChartView.swift */,
+				B100000B /* HistoryView.swift */,
+				B100000C /* MeasurementEditorSheet.swift */,
+				B100000D /* ProfileFormView.swift */,
+				B100000E /* SettingsView.swift */,
+				B100000F /* ScalePairView.swift */,
+				B1000010 /* DiagnosticsView.swift */,
+				B1000011 /* PrivacyView.swift */,
 			);
 			name = WeighInApp;
 			path = WeighInApp;
@@ -91,9 +124,12 @@
 		E1000005 /* WeighInKit */ = {
 			isa = PBXGroup;
 			children = (
-				B1000009 /* Models.swift */,
-				B100000A /* WeighInRepository.swift */,
-				B100000B /* Trend.swift */,
+				B1000012 /* Models.swift */,
+				B1000013 /* Trend.swift */,
+				B1000014 /* MeasurementCsv.swift */,
+				B1000015 /* ScaleProtocols.swift */,
+				B1000016 /* WeighInMachine.swift */,
+				B1000017 /* WeighInRepository.swift */,
 			);
 			name = WeighInKit;
 			path = WeighInKit;
@@ -158,15 +194,27 @@
 			files = (
 				A1000001 /* AppState.swift in Sources */,
 				A1000002 /* WeighInApp.swift in Sources */,
-				A1000003 /* MainTabView.swift in Sources */,
-				A1000004 /* SettingsView.swift in Sources */,
-				A1000005 /* TrendsScreen.swift in Sources */,
-				A1000006 /* HistoryScreen.swift in Sources */,
-				A1000007 /* HomeScreen.swift in Sources */,
-				A1000008 /* ScalePairView.swift in Sources */,
-				A1000009 /* Models.swift in Sources */,
-				A100000A /* WeighInRepository.swift in Sources */,
-				A100000B /* Trend.swift in Sources */,
+				A1000003 /* WeighInTheme.swift in Sources */,
+				A1000004 /* ScaleManager.swift in Sources */,
+				A1000005 /* HealthKitSync.swift in Sources */,
+				A1000006 /* MainTabView.swift in Sources */,
+				A1000007 /* OnboardingView.swift in Sources */,
+				A1000008 /* TodayView.swift in Sources */,
+				A1000009 /* TrendsView.swift in Sources */,
+				A100000A /* TrendChartView.swift in Sources */,
+				A100000B /* HistoryView.swift in Sources */,
+				A100000C /* MeasurementEditorSheet.swift in Sources */,
+				A100000D /* ProfileFormView.swift in Sources */,
+				A100000E /* SettingsView.swift in Sources */,
+				A100000F /* ScalePairView.swift in Sources */,
+				A1000010 /* DiagnosticsView.swift in Sources */,
+				A1000011 /* PrivacyView.swift in Sources */,
+				A1000012 /* Models.swift in Sources */,
+				A1000013 /* Trend.swift in Sources */,
+				A1000014 /* MeasurementCsv.swift in Sources */,
+				A1000015 /* ScaleProtocols.swift in Sources */,
+				A1000016 /* WeighInMachine.swift in Sources */,
+				A1000017 /* WeighInRepository.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -232,6 +280,9 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = WeighIn;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "WeighIn uses Bluetooth only to discover and read weight and impedance directly from your smart scale.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "WeighIn does not read Apple Health data; this key is required by iOS when HealthKit is available.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "WeighIn writes your weight, body fat percentage, and optional body composition estimates to Apple Health when you enable sync.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
@@ -240,7 +291,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ryangustafson.WeighIn;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -256,6 +307,9 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = WeighIn;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "WeighIn uses Bluetooth only to discover and read weight and impedance directly from your smart scale.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "WeighIn does not read Apple Health data; this key is required by iOS when HealthKit is available.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "WeighIn writes your weight, body fat percentage, and optional body composition estimates to Apple Health when you enable sync.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = YES;
@@ -264,7 +318,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ryangustafson.WeighIn;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

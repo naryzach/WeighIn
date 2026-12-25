@@ -5,24 +5,49 @@ public enum Sex: String, Codable, CaseIterable, Sendable {
     case female = "Female"
 }
 
+public enum ThemeMode: String, Codable, CaseIterable, Sendable {
+    case system = "System"
+    case light = "Light"
+    case dark = "Dark"
+}
+
 public struct BodyProfile: Codable, Equatable, Sendable {
     public var sex: Sex
     public var ageYears: Int
     public var heightCm: Double
+    public var isAthlete: Bool
 
-    public init(sex: Sex = .male, ageYears: Int = 30, heightCm: Double = 178.0) {
+    public init(sex: Sex = .male, ageYears: Int = 35, heightCm: Double = 175.0, isAthlete: Bool = false) {
         self.sex = sex
         self.ageYears = ageYears
         self.heightCm = heightCm
+        self.isAthlete = isAthlete
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sex, ageYears, heightCm, isAthlete
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.sex = try c.decodeIfPresent(Sex.self, forKey: .sex) ?? .male
+        self.ageYears = try c.decodeIfPresent(Int.self, forKey: .ageYears) ?? 35
+        self.heightCm = try c.decodeIfPresent(Double.self, forKey: .heightCm) ?? 175.0
+        self.isAthlete = try c.decodeIfPresent(Bool.self, forKey: .isAthlete) ?? false
     }
 }
 
 public enum UnitSystem: String, Codable, CaseIterable, Sendable {
-    case imperial = "Imperial"
     case metric = "Metric"
+    case imperial = "Imperial"
 
     public static var localeDefault: UnitSystem {
-        let region = Locale.current.region?.identifier ?? "US"
+        let region: String
+        if #available(iOS 16.0, macOS 13.0, *) {
+            region = Locale.current.region?.identifier ?? "US"
+        } else {
+            region = Locale.current.regionCode ?? "US"
+        }
         return (region == "US" || region == "LR" || region == "MM") ? .imperial : .metric
     }
 }
@@ -43,17 +68,18 @@ public enum Units {
     }
 
     public static func weightNumber(kg: Double, system: UnitSystem, decimals: Int = 1) -> String {
-        String(format: "%.\(decimals)f", toDisplay(kg: kg, system: system))
+        String(format: "%.\(decimals)f", locale: Locale(identifier: "en_US_POSIX"), toDisplay(kg: kg, system: system))
     }
 
     public static func weight(kg: Double, system: UnitSystem, decimals: Int = 1) -> String {
         "\(weightNumber(kg: kg, system: system, decimals: decimals)) \(weightUnit(system: system))"
     }
 
+    /// A signed difference such as "-0.4 kg"; a difference that rounds to zero has no sign.
     public static func delta(kg: Double, system: UnitSystem, decimals: Int = 1) -> String {
         let v = toDisplay(kg: kg, system: system)
-        let formatted = String(format: "%.\(decimals)f", abs(v))
-        let isZero = (Double(formatted) ?? 0.0) == 0.0
+        let formatted = String(format: "%.\(decimals)f", locale: Locale(identifier: "en_US_POSIX"), abs(v))
+        let isZero = formatted.allSatisfy { $0 == "0" || $0 == "." }
         let sign = isZero ? "" : (v > 0 ? "+" : "-")
         return "\(sign)\(formatted) \(weightUnit(system: system))"
     }
@@ -102,6 +128,9 @@ public struct BodyComp: Codable, Equatable, Sendable {
     }
 }
 
+/// Body composition from weight and whole-body impedance, using published prediction equations:
+/// - fat-free mass and total body water: Sun SS et al., Am J Clin Nutr 2003;77:331 (NHANES III)
+/// - basal metabolic rate: Katch-McArdle, 370 + 21.6 * fat-free mass
 public enum BodyComposition {
     public static let validOhms: ClosedRange<Int> = 150...1500
 
@@ -119,8 +148,7 @@ public enum BodyComposition {
         let h2r = (profile.heightCm * profile.heightCm) / r
         let isMale = profile.sex == .male
 
-        // Sun SS et al., Am J Clin Nutr 2003;77:331 (NHANES III BIA equations)
-        let ffm: Double = isMale
+        var ffm: Double = isMale
             ? -10.68 + 0.65 * h2r + 0.26 * weightKg + 0.02 * r
             : -9.53 + 0.69 * h2r + 0.17 * weightKg + 0.02 * r
 
@@ -128,7 +156,11 @@ public enum BodyComposition {
             ? 1.20 + 0.45 * h2r + 0.18 * weightKg
             : 3.75 + 0.45 * h2r + 0.11 * weightKg
 
-        let fatPct = (1.0 - ffm / weightKg) * 100.0
+        var fatPct = (1.0 - ffm / weightKg) * 100.0
+        if profile.isAthlete {
+            fatPct = max(2.0, fatPct - 2.0)
+            ffm = weightKg * (1.0 - fatPct / 100.0)
+        }
         guard fatPct >= 2.0 && fatPct <= 60.0 && ffm > 0 && tbwLiters > 0 else { return nil }
 
         let waterKg = tbwLiters * 0.99513 // liters to kg at body temperature
@@ -139,9 +171,15 @@ public enum BodyComposition {
             leanMassKg: ffm,
             waterKg: waterKg,
             waterPercent: (waterKg / weightKg) * 100.0,
-            bmrKcal: 370.0 + 21.6 * ffm // Katch-McArdle formula
+            bmrKcal: 370.0 + 21.6 * ffm
         )
     }
+}
+
+public enum MeasurementSource {
+    public static let scale = "scale"
+    public static let manual = "manual"
+    public static let imported = "import"
 }
 
 public struct Measurement: Codable, Identifiable, Equatable, Sendable {
@@ -155,6 +193,8 @@ public struct Measurement: Codable, Identifiable, Equatable, Sendable {
     public var bmrKcal: Double?
     public var source: String
     public var note: String?
+    public var rev: Int64
+    public var healthSyncedRev: Int64
 
     public init(
         id: UUID = UUID(),
@@ -165,8 +205,10 @@ public struct Measurement: Codable, Identifiable, Equatable, Sendable {
         leanKg: Double? = nil,
         waterKg: Double? = nil,
         bmrKcal: Double? = nil,
-        source: String = "scale",
-        note: String? = nil
+        source: String = MeasurementSource.scale,
+        note: String? = nil,
+        rev: Int64 = 1,
+        healthSyncedRev: Int64 = 0
     ) {
         self.id = id
         self.timeMs = timeMs
@@ -178,6 +220,28 @@ public struct Measurement: Codable, Identifiable, Equatable, Sendable {
         self.bmrKcal = bmrKcal
         self.source = source
         self.note = note
+        self.rev = rev
+        self.healthSyncedRev = healthSyncedRev
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, timeMs, weightKg, impedanceOhm, fatPercent, leanKg, waterKg, bmrKcal, source, note, rev, healthSyncedRev
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.timeMs = try c.decode(Int64.self, forKey: .timeMs)
+        self.weightKg = try c.decode(Double.self, forKey: .weightKg)
+        self.impedanceOhm = try c.decodeIfPresent(Int.self, forKey: .impedanceOhm)
+        self.fatPercent = try c.decodeIfPresent(Double.self, forKey: .fatPercent)
+        self.leanKg = try c.decodeIfPresent(Double.self, forKey: .leanKg)
+        self.waterKg = try c.decodeIfPresent(Double.self, forKey: .waterKg)
+        self.bmrKcal = try c.decodeIfPresent(Double.self, forKey: .bmrKcal)
+        self.source = try c.decodeIfPresent(String.self, forKey: .source) ?? MeasurementSource.scale
+        self.note = try c.decodeIfPresent(String.self, forKey: .note)
+        self.rev = try c.decodeIfPresent(Int64.self, forKey: .rev) ?? 1
+        self.healthSyncedRev = try c.decodeIfPresent(Int64.self, forKey: .healthSyncedRev) ?? 0
     }
 
     public var date: Date {
@@ -190,7 +254,67 @@ public struct Measurement: Codable, Identifiable, Equatable, Sendable {
     }
 
     public var waterPercent: Double? {
-        guard let water = waterKg else { return nil }
+        guard let water = waterKg, weightKg > 0 else { return nil }
         return (water / weightKg) * 100.0
+    }
+}
+
+public struct AppSettings: Codable, Equatable, Sendable {
+    public var profileSet: Bool
+    public var name: String
+    public var sex: Sex
+    public var ageYears: Int
+    public var heightCm: Double
+    public var isAthlete: Bool
+    public var goalWeightKg: Double?
+    public var unitSystem: UnitSystem
+    public var scaleIdentifier: String?
+    public var scaleName: String?
+    public var healthKitEnabled: Bool
+    public var healthKitExtras: Bool
+    public var themeMode: ThemeMode
+    public var trendsMetric: String
+    public var trendsRange: String
+
+    public init(
+        profileSet: Bool = false,
+        name: String = "",
+        sex: Sex = .male,
+        ageYears: Int = 35,
+        heightCm: Double = 175.0,
+        isAthlete: Bool = false,
+        goalWeightKg: Double? = nil,
+        unitSystem: UnitSystem = .localeDefault,
+        scaleIdentifier: String? = nil,
+        scaleName: String? = nil,
+        healthKitEnabled: Bool = false,
+        healthKitExtras: Bool = false,
+        themeMode: ThemeMode = .system,
+        trendsMetric: String = Metric.weight.rawValue,
+        trendsRange: String = TrendRange.month.rawValue
+    ) {
+        self.profileSet = profileSet
+        self.name = name
+        self.sex = sex
+        self.ageYears = ageYears
+        self.heightCm = heightCm
+        self.isAthlete = isAthlete
+        self.goalWeightKg = goalWeightKg
+        self.unitSystem = unitSystem
+        self.scaleIdentifier = scaleIdentifier
+        self.scaleName = scaleName
+        self.healthKitEnabled = healthKitEnabled
+        self.healthKitExtras = healthKitExtras
+        self.themeMode = themeMode
+        self.trendsMetric = trendsMetric
+        self.trendsRange = trendsRange
+    }
+
+    public var profile: BodyProfile {
+        BodyProfile(sex: sex, ageYears: ageYears, heightCm: heightCm, isAthlete: isAthlete)
+    }
+
+    public var isScalePaired: Bool {
+        scaleIdentifier != nil || scaleName != nil
     }
 }

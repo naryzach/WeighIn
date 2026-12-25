@@ -11,8 +11,10 @@ public struct WeighInApp: App {
 
     public var body: some Scene {
         WindowGroup {
-            MainTabView()
-                .environmentObject(appState)
+            WeighInTheme(mode: appState.settings.themeMode) {
+                MainTabView()
+                    .environmentObject(appState)
+            }
         }
     }
 }

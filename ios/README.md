@@ -1,30 +1,44 @@
-# WeighIn-Swift
+# WeighIn (iOS)
 
-Native iOS (Swift / SwiftUI) version of the Android WeighIn smart body scale tracking application.
+Native iOS 16+ (Swift / SwiftUI) companion to the Android WeighIn smart body scale app, at full v1.0.3 feature and visual parity.
 
-## Overview
-WeighIn-Swift provides a privacy-first body scale and composition tracker that cuts through day-to-day water weight fluctuations using mathematically rigorous locally weighted linear regression (Gaussian kernel smoothing).
+## Features
 
-### Key Capabilities
-- **Gaussian Trend Smoothing**: Locally weighted linear regression eliminates phase lag and fits through the true center of daily readings without being distorted by fluid noise.
-- **BIA Body Composition**: Dual-frequency BIA impedance estimation based on published scientific prediction equations (Sun SS et al. NHANES III and Katch-McArdle BMR).
-- **Goal Tracking & Weekly Pace**: Real-time pace per week calculation and projected goal completion ETA date.
-- **Interactive Trends Visualization**: Swift Charts comparing raw daily weigh-in points with the smooth regression curve and goal milestone threshold.
-- **Bluetooth Scale Diagnostics**: Support for Standard Bluetooth Scale (0x181D), Xiaomi Mi Scale, Renpho / Yolanda, and Vitafit protocols with interactive simulation testing.
-- **Flexible Units**: Full support for Imperial (lb, ft/in) and Metric (kg, cm) systems.
-- **Offline & Atomic Persistence**: Complete local JSON storage and CSV export without cloud accounts required.
+- **Deep Teal + Slate + Terracotta Theme**: Matches Android's exact Light and Dark palettes with System / Light / Dark `ThemeMode` switching.
+- **First-Launch Onboarding & 3-Tab Navigation**: Guided profile setup (name, sex, age, editable `cm` / `ft+in` height, athlete mode, units, goal weight) followed by **Today**, **Trends**, and **History** tabs, with **Settings**, **Pair Scale**, **Diagnostics**, and **Privacy** pushed from the top bar and cards.
+- **Real CoreBluetooth BLE Scale Drivers (4 Protocols)**:
+  - **Vitafit / Fitdays** (`0xFFF0` / `0xFFF1` / `0xFFF2` with stream frame assembler & acknowledgments)
+  - **Renpho / Yolanda** (`0xFFE0` / `0xFAF0` GATT notifications + passive broadcast advertisements)
+  - **Standard Bluetooth SIG** Weight Scale Service (`0x181D` / `0x2A9D`) & Body Composition Service (`0x181B` / `0x2A9C`)
+  - **Xiaomi Mi Scale 1 & Mi Body Composition Scale 2** (passive 13-byte BLE broadcast advertisements & GATT)
+- **Stabilization State Machine & Undo Toast**: `WeighInMachine` tracks live unstable readings → locked stable weight → BIA impedance → automatic save with a global **Undo** toast banner. Includes a hardware-free simulated weigh-in pipeline in **Pair Scale** and **Diagnostics**.
+- **Interactive 5-Metric Trends**: Switch across **Weight**, **Body fat**, **Lean mass**, **Water**, and **BMI** across calendar-accurate timeframes (**1 Week** through **All Time**) with smoothed Gaussian regression curve, dashed goal line, and tap/drag scrub tooltip.
+- **Body Composition & Goal Tracking**: Sun et al. (2003) NHANES III BIA equations (fat %, fat mass, lean mass, body water), BMI, Katch-McArdle BMR, weekly regression pace, and accurate Goal ETA (supporting both loss and gain goals).
+- **History Editing & Smart CSV Export/Import**: Month-grouped history with delta from previous reading, tap-to-edit sheet (weight, impedance, body fat %, date/time, note), swipe-to-delete with Undo, iOS Share Sheet CSV export (`time,weight_kg,impedance_ohm,body_fat_pct,lean_kg,water_kg,bmr_kcal,source,note`), and vendor-agnostic CSV import with UTF-8 BOM stripping and delimiter detection.
+- **Optional Apple Health (HealthKit) Sync**: Write-only sync for weight and body fat (plus optional lean mass & resting burn), cleanly guarded by `HKHealthStore.isHealthDataAvailable()` so unsigned IPA builds compile and run cleanly.
+- **Live BLE Diagnostics**: Real-time monospace advertisement and GATT packet inspector with copy and clear actions.
 
 ## Architecture
-- `WeighInKit`: Mathematical smoothing models (`Trend`), BIA body composition algorithms (`BodyComposition`), units conversion (`Units`), and atomic storage repository (`WeighInRepository`).
-- `WeighInApp`: Modern SwiftUI application for iOS 16+.
+
+- `Sources/WeighInKit`: Pure Foundation library (`Models`, `Trend`/`Analysis`, `MeasurementCsv`, `ScaleProtocols`, `WeighInMachine`, `WeighInRepository`).
+- `Sources/WeighInApp`: SwiftUI iOS 16+ application (`WeighInTheme`, CoreBluetooth `ScaleManager`, `HealthKitSync`, `AppState`, and all screens).
+- `Tests/WeighInKitTests`: Unit test suite covering `goalEtaMs`, trend smoothing, `BodyComposition`, `Units`, `MeasurementCsv`, `WeighInMachine`, all 4 BLE protocol decoders, and repository CRUD/import/recalculate.
 
 ## Building & Testing
-### Command Line SPM
+
+### Run Unit Tests
 ```bash
-swift test
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
-### Xcode Build
+### Build Unsigned iOS Release
 ```bash
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun xcodebuild -project WeighIn.xcodeproj -scheme WeighIn -destination "generic/platform=iOS" -configuration Release build
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun xcodebuild \
+  -project WeighIn.xcodeproj \
+  -scheme WeighIn \
+  -configuration Release \
+  -destination "generic/platform=iOS" \
+  -derivedDataPath build/DerivedData \
+  CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+  build
 ```

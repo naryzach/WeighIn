@@ -3,44 +3,124 @@ import SwiftUI
 import WeighInKit
 #endif
 
+public enum AppRoute: Hashable {
+    case settings
+    case pair
+    case diagnostics
+    case privacy
+}
+
+public enum AppTab: Hashable {
+    case today
+    case trends
+    case history
+}
+
 public struct MainTabView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.weighInPalette) private var palette
     @EnvironmentObject var state: AppState
-    @State private var selectedTab: Int = 0
+
+    @State private var selectedTab: AppTab = .today
+    @State private var navPath: [AppRoute] = []
 
     public init() {}
 
     public var body: some View {
-        TabView(selection: $selectedTab) {
-            HomeScreen()
-                .tabItem {
-                    Label("Home", systemImage: "scalemass.fill")
-                }
-                .tag(0)
+        ZStack(alignment: .bottom) {
+            if !state.settings.profileSet {
+                OnboardingView()
+            } else {
+                TabView(selection: $selectedTab) {
+                    NavigationStack(path: $navPath) {
+                        TodayView(
+                            onNavigate: { route in navPath.append(route) },
+                            onOpenTrends: { selectedTab = .trends }
+                        )
+                        .navigationDestination(for: AppRoute.self) { route in
+                            destinationView(for: route)
+                        }
+                    }
+                    .tabItem {
+                        Label("Today", systemImage: "house.fill")
+                    }
+                    .tag(AppTab.today)
 
-            TrendsScreen()
-                .tabItem {
-                    Label("Trends", systemImage: "chart.xyaxis.line")
-                }
-                .tag(1)
+                    NavigationStack {
+                        TrendsView()
+                    }
+                    .tabItem {
+                        Label("Trends", systemImage: "chart.xyaxis.line")
+                    }
+                    .tag(AppTab.trends)
 
-            HistoryScreen()
-                .tabItem {
-                    Label("History", systemImage: "calendar")
+                    NavigationStack {
+                        HistoryView()
+                    }
+                    .tabItem {
+                        Label("History", systemImage: "clock.arrow.circlepath")
+                    }
+                    .tag(AppTab.history)
                 }
-                .tag(2)
+                .tint(palette.primary)
+            }
 
-            ScalePairView()
-                .tabItem {
-                    Label("Scale", systemImage: "wave.3.right.circle.fill")
-                }
-                .tag(3)
+            // Global Undo / Status Toast Banner
+            if let toast = state.toast {
+                HStack(spacing: 12) {
+                    Text(toast.text)
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .foregroundColor(palette.inverseOnSurface)
+                        .lineLimit(2)
 
-            SettingsView()
-                .tabItem {
-                    Label("Settings", systemImage: "gearshape.fill")
+                    Spacer(minLength: 8)
+
+                    if let actionLabel = toast.actionLabel {
+                        Button(actionLabel) {
+                            state.performToastAction()
+                        }
+                        .font(.subheadline)
+                        .fontWeight(.bold)
+                        .foregroundColor(palette.primaryContainer)
+                    }
                 }
-                .tag(4)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(palette.inverseSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+                .padding(.horizontal, 16)
+                .padding(.bottom, state.settings.profileSet ? 60 : 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
-        .tint(.blue)
+        .onAppear {
+            state.onSceneActive()
+        }
+        .onChange(of: scenePhase) { newPhase in
+            switch newPhase {
+            case .active:
+                state.onSceneActive()
+            case .background, .inactive:
+                state.onSceneBackground()
+            @unknown default:
+                break
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func destinationView(for route: AppRoute) -> some View {
+        switch route {
+        case .settings:
+            SettingsView(onNavigate: { next in navPath.append(next) })
+        case .pair:
+            ScalePairView(onOpenDiagnostics: { navPath.append(.diagnostics) })
+        case .diagnostics:
+            DiagnosticsView()
+        case .privacy:
+            PrivacyView()
+        }
     }
 }

@@ -1,9 +1,9 @@
 # WeighIn
 
-An Android app for a **Vitafit Bluetooth body-fat scale** that talks to the scale directly (no account, no cloud) and
-shares weigh-ins with **Google Health** through **Health Connect**.
+A privacy-first Android and iOS app for Bluetooth body-fat smart scales (**Vitafit / Fitdays**, **Renpho / Yolanda**, **Xiaomi Mi Scale**, and **Standard Bluetooth SIG** scales) that talks to the scale directly (no account, no cloud) and syncs weigh-ins with **Google Health** (via Health Connect on Android) or **Apple Health** (via HealthKit on iOS).
 
-Kotlin, Jetpack Compose, Room, DataStore. Package `com.naryzach.weighin` (debug builds: `.debug`).
+- **Android** (`app/`): Kotlin, Jetpack Compose, Room, DataStore. Package `com.naryzach.weighin` (debug builds: `.debug`).
+- **iOS** (`ios/`): Swift 5.9, SwiftUI (iOS 16+), CoreBluetooth, HealthKit. Bundle ID `com.ryangustafson.WeighIn`. See [ios/README.md](ios/README.md) for iOS build and test commands.
 
 <p>
   <img src="docs/play-store/screenshots/01-home.png" alt="Home" width="200">
