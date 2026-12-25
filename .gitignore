@@ -26,3 +26,11 @@ __pycache__/
 *.hprof
 *.db
 /dist/
+
+# iOS build artifacts
+ios/build/
+ios/out/
+ios/releases/
+ios/.build/
+ios/.swiftpm/
+ios/*.xcodeproj/xcuserdata/
