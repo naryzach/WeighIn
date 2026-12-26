@@ -44,12 +44,17 @@ public protocol ScaleDriver: Sendable {
     func match(serviceUUIDs: Set<String>, charUUIDs: Set<String>) -> DriverEndpoints?
     func onConnected(units: UnitSystem) -> [[UInt8]]
     func parseData(_ bytes: [UInt8], units: UnitSystem) -> [ScaleReading]
+    /// - Parameter characteristic: where the bytes came from, as a full lowercase UUID.
+    func parseData(_ bytes: [UInt8], from characteristic: String, units: UnitSystem) -> [ScaleReading]
     func ackWeight() -> [UInt8]?
     func ackImpedance() -> [UInt8]?
 }
 
 public extension ScaleDriver {
     func onConnected(units: UnitSystem) -> [[UInt8]] { [] }
+    func parseData(_ bytes: [UInt8], from characteristic: String, units: UnitSystem) -> [ScaleReading] {
+        parseData(bytes, units: units)
+    }
     func ackWeight() -> [UInt8]? { nil }
     func ackImpedance() -> [UInt8]? { nil }
 }
@@ -468,6 +473,18 @@ public struct StandardWssScaleDriver: ScaleDriver {
     public func parseData(_ bytes: [UInt8], units: UnitSystem) -> [ScaleReading] {
         StandardScaleProtocol.parse(bytes)
     }
+
+    /// A body composition message can look like a weight, so each message is only read as what it is.
+    public func parseData(_ bytes: [UInt8], from characteristic: String, units: UnitSystem) -> [ScaleReading] {
+        switch characteristic {
+        case StandardScaleProtocol.charWeightMeasurement:
+            return StandardScaleProtocol.parseWeight(bytes).map { [$0] } ?? []
+        case StandardScaleProtocol.charBodyComposition:
+            return StandardScaleProtocol.parseBodyComposition(bytes).map { [$0] } ?? []
+        default:
+            return []
+        }
+    }
 }
 
 // MARK: - 4. Xiaomi Mi Scale 1 & Mi Body Composition Scale 2 Protocol (0x181D / 0x181B)
@@ -476,36 +493,44 @@ public enum XiaomiScaleProtocol {
     public static let serviceMiScale1 = "0000181d-0000-1000-8000-00805f9b34fb"
     public static let serviceMiScale2 = "0000181b-0000-1000-8000-00805f9b34fb"
 
-    /// Parses the 13-byte broadcast payload from Xiaomi scales.
+    /// Reads the bytes a Xiaomi scale broadcasts. Nil when there is no weight in them that counts, for example the last
+    /// one that is still repeated after the person has stepped off.
     public static func parse(_ bytes: [UInt8], isScale2: Bool = true) -> ScaleReading? {
-        guard bytes.count >= 13 else { return nil }
-        let flags = Int(bytes[0])
-        let isLbs = (flags & 0x01) != 0
-        let isCatty = (flags & 0x02) != 0
-        let isStabilized = (flags & (1 << 5)) != 0
-        let isRemoved = (flags & (1 << 7)) != 0
+        isScale2 ? parseScale2(bytes) : parseScale1(bytes)
+    }
 
-        let rawWeight = Int(bytes[11]) | (Int(bytes[12]) << 8)
-        let kg: Double
-        if isCatty {
-            kg = (Double(rawWeight) / 200.0) * 0.5
-        } else if isLbs {
-            kg = (Double(rawWeight) / 100.0) / Units.lbPerKg
-        } else if isScale2 {
-            kg = Double(rawWeight) / 200.0
-        } else {
-            kg = Double(rawWeight) / 100.0
-        }
+    /// Mi Smart Scale, 10 bytes: status, weight (2), date and time (7).
+    private static func parseScale1(_ bytes: [UInt8]) -> ScaleReading? {
+        guard bytes.count == 10 else { return nil }
+        let status = bytes[0]
+        guard status & 0x80 == 0, let kg = kilograms(bytes[1], bytes[2], pounds: status & 0x01 != 0) else { return nil }
+        return status & 0x20 != 0 ? .complete(kg: kg, ohm: nil) : .weight(kg: kg, stable: false)
+    }
 
-        guard kg >= 2.0 && kg <= 300.0 else { return nil }
+    /// Mi Body Composition Scale 2, 13 bytes: unit, status, date and time (7), impedance (2), weight (2).
+    /// The steady weight comes first, and the impedance a few seconds later.
+    private static func parseScale2(_ bytes: [UInt8]) -> ScaleReading? {
+        guard bytes.count == 13 else { return nil }
+        let status = bytes[1]
+        guard status & 0x80 == 0, let kg = kilograms(bytes[11], bytes[12], pounds: bytes[0] & 0x01 != 0) else { return nil }
+        guard status & 0x20 != 0 else { return .weight(kg: kg, stable: false) }
+        let ohm = Int(bytes[9]) | (Int(bytes[10]) << 8)
+        if status & 0x02 != 0, (100...2999).contains(ohm) { return .complete(kg: kg, ohm: ohm) }
+        return .weight(kg: kg, stable: true)
+    }
 
-        let rawOhm = Int(bytes[9]) | (Int(bytes[10]) << 8)
-        let ohm = (100...2000).contains(rawOhm) ? rawOhm : nil
+    /// The number stands for hundredths of a pound, or of half a kilogram.
+    private static func kilograms(_ low: UInt8, _ high: UInt8, pounds: Bool) -> Double? {
+        let raw = Double(Int(low) | (Int(high) << 8))
+        let kg = pounds ? raw / 100.0 / Units.lbPerKg : raw / 200.0
+        return (2.0...300.0).contains(kg) ? kg : nil
+    }
 
-        if isStabilized || isRemoved {
-            return .complete(kg: kg, ohm: ohm)
-        } else {
-            return .weight(kg: kg, stable: false)
+    /// Whether this comes from a scale that only broadcasts, so that there is no need to connect to it.
+    public static func isBroadcast(_ serviceData: [String: [UInt8]]) -> Bool {
+        serviceData.contains { uuid, bytes in
+            let service = BLEUUIDHelper.normalize(uuid)
+            return (service == serviceMiScale1 && bytes.count == 10) || (service == serviceMiScale2 && bytes.count == 13)
         }
     }
 }
@@ -614,10 +639,9 @@ public enum ScaleDrivers {
         return nil
     }
 
-    public static func parseAdvertisement(
-        serviceData: [String: [UInt8]]?,
-        manufacturerData: [UInt8]? = nil
-    ) -> ScaleReading? {
+    /// Only looks at data under a scale's own service. Other data in an advertisement, such as the scale's address,
+    /// can look like a weight by chance.
+    public static func parseAdvertisement(serviceData: [String: [UInt8]]?) -> ScaleReading? {
         if let serviceData = serviceData {
             var normalized: [String: [UInt8]] = [:]
             for (k, v) in serviceData {
@@ -636,13 +660,6 @@ public enum ScaleDrivers {
             if let d = normalized[RenphoProtocol.serviceFFE0],
                let r = RenphoProtocol.parseAdvertisement(d)
             {
-                return r
-            }
-        }
-        if let mfr = manufacturerData, mfr.count >= 7 {
-            // Some Renpho / Yolanda scales put the same payload in manufacturer data after 2-byte company ID
-            let payload = Array(mfr.dropFirst(2))
-            if let r = RenphoProtocol.parseAdvertisement(payload) {
                 return r
             }
         }

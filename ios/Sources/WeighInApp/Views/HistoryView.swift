@@ -96,6 +96,7 @@ public struct HistoryView: View {
                                         )
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilityHint("Edits this weigh-in")
                                     .listRowBackground(palette.background)
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                         Button(role: .destructive) {
@@ -111,6 +112,11 @@ public struct HistoryView: View {
                                     .fontWeight(.semibold)
                                     .foregroundColor(palette.primary)
                                     .textCase(nil)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 6)
+                                    .background(palette.background)
+                                    .listRowInsets(EdgeInsets())
                             }
                         }
 
@@ -180,12 +186,14 @@ private struct HistoryRowView: View {
                     }
                 }()
                 Text(WeighInFormatters.formatTime(measurement.timeMs) + sourceLabel)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .font(.caption)
                     .foregroundColor(palette.onSurfaceVariant)
 
                 if let note = measurement.note, !note.isEmpty {
                     Text(note)
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundColor(palette.onSurfaceVariant)
                         .italic()
                         .lineLimit(1)

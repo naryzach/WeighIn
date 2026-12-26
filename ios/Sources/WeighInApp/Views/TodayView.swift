@@ -36,6 +36,7 @@ public struct TodayView: View {
                                 .foregroundColor(palette.onSurfaceVariant)
                         }
                     }
+                    .accessibilityElement(children: .combine)
                     Spacer()
                     Button {
                         showingAddSheet = true
@@ -43,6 +44,7 @@ public struct TodayView: View {
                         Image(systemName: "plus.circle")
                             .font(.title2)
                             .foregroundColor(palette.primary)
+                            .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Add weigh-in")
 
@@ -52,6 +54,7 @@ public struct TodayView: View {
                         Image(systemName: "gearshape")
                             .font(.title2)
                             .foregroundColor(palette.onSurface)
+                            .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Settings")
                 }
@@ -59,12 +62,10 @@ public struct TodayView: View {
 
                 // Live BLE Scale Card
                 LiveScaleCard(
-                    scaleState: state.scaleManager.state,
                     paired: s.isScalePaired,
                     scaleName: s.scaleName,
                     units: s.unitSystem,
-                    onSetup: { onNavigate(.pair) },
-                    onDismiss: { state.scaleManager.acknowledge() }
+                    onSetup: { onNavigate(.pair) }
                 )
 
                 // Latest Reading & Body Composition
@@ -132,18 +133,18 @@ public struct TodayView: View {
 
 private struct LiveScaleCard: View {
     @Environment(\.weighInPalette) private var palette
-    let scaleState: ScaleState
+    /// Watched here, so that not the whole page is drawn again with every number from the scale.
+    @EnvironmentObject private var scale: ScaleManager
     let paired: Bool
     let scaleName: String?
     let units: UnitSystem
     let onSetup: () -> Void
-    let onDismiss: () -> Void
 
     @State private var pulse = false
 
     var body: some View {
         SectionCard {
-            switch scaleState {
+            switch scale.state {
             case .weighing(let kg, let stable):
                 liveReadingView(
                     number: Units.weightNumber(kg: kg, system: units),
@@ -185,7 +186,7 @@ private struct LiveScaleCard: View {
                 Text(message)
                     .font(.subheadline)
                     .foregroundColor(palette.onSurfaceVariant)
-                Button("Try again", action: onDismiss)
+                Button("Try again") { scale.acknowledge() }
                     .buttonStyle(.bordered)
 
             case .connecting:
@@ -231,22 +232,20 @@ private struct LiveScaleCard: View {
                     .background(palette.surfaceContainerHigh)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                    Button(action: onSetup) {
-                        Text("Set up scale")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 10)
-                            .background(palette.primary)
-                            .foregroundColor(palette.onPrimary)
-                            .clipShape(Capsule())
-                    }
-                } else if case .needsPermission = scaleState {
+                    Button("Set up scale", action: onSetup)
+                        .buttonStyle(FilledButtonStyle())
+                } else if case .needsPermission = scale.state {
                     cardHeader(icon: "antenna.radiowaves.left.and.right.slash", title: "Bluetooth permission needed")
-                    Text("WeighIn needs Bluetooth access to find your scale. Enable it in iOS Settings.")
+                    Text("WeighIn needs Bluetooth access to find your scale. Turn it on in the Settings app.")
                         .font(.subheadline)
                         .foregroundColor(palette.onSurfaceVariant)
-                } else if case .bluetoothOff = scaleState {
+                    OpenSettingsButton()
+                } else if case .unsupported = scale.state {
+                    cardHeader(icon: "antenna.radiowaves.left.and.right.slash", title: "No Bluetooth on this device")
+                    Text("Your scale can't be reached from here. You can tap + above to log a weigh-in by hand.")
+                        .font(.subheadline)
+                        .foregroundColor(palette.onSurfaceVariant)
+                } else if case .bluetoothOff = scale.state {
                     cardHeader(icon: "antenna.radiowaves.left.and.right.slash", title: "Bluetooth is off")
                     Text("Turn Bluetooth on in Control Center or Settings so your scale can reach this phone.")
                         .font(.subheadline)
@@ -332,6 +331,7 @@ private struct LiveScaleCard: View {
 
 private struct LatestWeightCard: View {
     @Environment(\.weighInPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
     let latest: Measurement
     let previous: Measurement?
     let settings: AppSettings
@@ -367,7 +367,7 @@ private struct LatestWeightCard: View {
             // Delta Chips
             let weekDelta = Trend.changeOver(samples: samples, trend: trend, days: 7, nowMs: latest.timeMs)
             if previous != nil || weekDelta != nil {
-                HStack(spacing: 8) {
+                let chips = Group {
                     if let prev = previous {
                         DeltaChip(
                             text: "\(Units.delta(kg: latest.weightKg - prev.weightKg, system: u)) since last",
@@ -376,10 +376,14 @@ private struct LatestWeightCard: View {
                     }
                     if let week = weekDelta {
                         DeltaChip(
-                            text: "\(Units.delta(kg: week, system: u)) 7d trend",
+                            text: "\(Units.delta(kg: week, system: u)) 7-day trend",
                             delta: week
                         )
                     }
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { chips }
+                    VStack(alignment: .leading, spacing: 6) { chips }
                 }
             }
 
@@ -400,7 +404,7 @@ private struct LatestWeightCard: View {
             } ?? "–"
 
             LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
+                columns: Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: textSize.isAccessibilitySize ? 1 : (textSize > .xLarge ? 2 : 3)),
                 spacing: 12
             ) {
                 StatTile(
@@ -459,7 +463,6 @@ private struct DeltaChip: View {
             .background(accent.opacity(0.14))
             .clipShape(Capsule())
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
     }
 }
 
@@ -564,12 +567,12 @@ private struct HealthSummaryCard: View {
     var body: some View {
         Button(action: onOpenSettings) {
             SectionCard(title: "Apple Health") {
-                if !isAvailable {
+                if !isAvailable && !settings.healthKitEnabled {
                     Text("Apple Health is not available on this device.")
                         .font(.subheadline)
                         .foregroundColor(palette.onSurfaceVariant)
                 } else if !settings.healthKitEnabled {
-                    Text("Not sharing yet. Turn on Apple Health sync in Settings to send weigh-ins to Health.")
+                    Text("Not shared yet. Turn it on in Settings to copy your weigh-ins to Apple Health.")
                         .font(.subheadline)
                         .foregroundColor(palette.onSurfaceVariant)
                     Text("Set up sharing")
@@ -582,7 +585,7 @@ private struct HealthSummaryCard: View {
                         if let err = lastSync?.error {
                             return "Sharing is on, but the last sync failed: \(err)"
                         } else if pendingCount > 0 {
-                            return "Sharing is on. \(pendingCount) weigh-in\(pendingCount == 1 ? "" : "s") waiting to be sent."
+                            return "Sharing is on. \(pendingCount) change\(pendingCount == 1 ? "" : "s") waiting to be sent."
                         } else if let last = lastSync {
                             return "Sharing is on. Everything is sent (\(WeighInFormatters.relativeTime(last.atMs)))."
                         } else {
@@ -596,5 +599,17 @@ private struct HealthSummaryCard: View {
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Opens this app's page in the Settings app, where its permissions are.
+struct OpenSettingsButton: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Open Settings") {
+            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        }
+        .buttonStyle(.bordered)
     }
 }

@@ -14,6 +14,12 @@ public struct WeighInApp: App {
             WeighInTheme(mode: appState.settings.themeMode) {
                 MainTabView()
                     .environmentObject(appState)
+                    .environmentObject(appState.scaleManager)
+                    .alert(appState.problem?.title ?? "", isPresented: Binding(get: { appState.problem != nil }, set: { if !$0 { appState.problem = nil } }), presenting: appState.problem) { _ in
+                        Button("OK", role: .cancel) {}
+                    } message: { problem in
+                        Text(problem.message)
+                    }
             }
         }
     }

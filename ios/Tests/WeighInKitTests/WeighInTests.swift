@@ -355,9 +355,10 @@ final class WeighInTests: XCTestCase {
     }
 
     func testXiaomiScaleProtocolDecoders() {
-        // Mi Body Composition Scale 2: 13 bytes, stabilized (0x20), 480 ohm (0x01E0), 80.00 kg (16000 = 0x3E80)
+        // Mi Body Composition Scale 2: unit (kg), status (steady 0x20, impedance 0x02), date and time,
+        // 480 ohm (0x01E0), 80.00 kg in steps of 5 g (16000 = 0x3E80)
         let payload: [UInt8] = [
-            0x20, 0x00,
+            0x02, 0x22,
             0xEA, 0x07, 0x0A, 0x0E, 0x1E, 0x00, 0x00,
             0xE0, 0x01,
             0x80, 0x3E,
@@ -370,8 +371,32 @@ final class WeighInTests: XCTestCase {
 
         // Unstable live reading
         var live = payload
-        live[0] = 0x00
+        live[1] = 0x00
         XCTAssertEqual(XiaomiScaleProtocol.parse(live, isScale2: true), .weight(kg: 80.00, stable: false))
+
+        // Steady, but still measuring the impedance: the reading is not finished yet
+        var steady = payload
+        steady[1] = 0x20
+        XCTAssertEqual(XiaomiScaleProtocol.parse(steady, isScale2: true), .weight(kg: 80.00, stable: true))
+
+        // The person has stepped off, and the scale repeats the last reading
+        var gone = payload
+        gone[1] = 0xA2
+        XCTAssertNil(XiaomiScaleProtocol.parse(gone, isScale2: true))
+
+        // Set to pounds: 176.37 lb (17637 = 0x44E5)
+        var pounds = payload
+        pounds[0] = 0x03
+        pounds[11] = 0xE5
+        pounds[12] = 0x44
+        guard case .complete(let kg, _)? = XiaomiScaleProtocol.parse(pounds, isScale2: true) else { return XCTFail("No reading in pounds") }
+        XCTAssertEqual(kg, 80.0, accuracy: 0.01)
+
+        // Mi Smart Scale: status, weight, date and time. It knows no impedance, so a steady weight is all there is.
+        let first: [UInt8] = [0x22, 0x80, 0x3E, 0xEA, 0x07, 0x0A, 0x0E, 0x1E, 0x00, 0x00]
+        XCTAssertEqual(ScaleDrivers.parseAdvertisement(serviceData: ["181D": first]), .complete(kg: 80.00, ohm: nil))
+        XCTAssertTrue(XiaomiScaleProtocol.isBroadcast(["181D": first]))
+        XCTAssertFalse(XiaomiScaleProtocol.isBroadcast(["181D": Array(first.prefix(3))]))
 
         XCTAssertEqual(ScaleDrivers.detectBrand(name: "MI SCALE2", serviceUUIDs: []), "Xiaomi Mi Scale")
     }

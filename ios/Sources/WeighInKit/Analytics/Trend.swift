@@ -96,14 +96,20 @@ public enum Metric: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// A difference that rounds to zero has no sign.
+    private static func signed(_ value: Double) -> String {
+        let text = String(format: "%+.1f", locale: Locale(identifier: "en_US_POSIX"), value)
+        return text.dropFirst() == "0.0" ? "0.0" : text
+    }
+
     public func formatDelta(value: Double, system: UnitSystem) -> String {
         switch self {
         case .weight, .lean:
             return Units.delta(kg: value, system: system)
         case .bodyFat, .water:
-            return String(format: "%+.1f pts", locale: Locale(identifier: "en_US_POSIX"), value)
+            return Self.signed(value) + " pts"
         case .bmi:
-            return String(format: "%+.1f", locale: Locale(identifier: "en_US_POSIX"), value)
+            return Self.signed(value)
         }
     }
 }
@@ -162,6 +168,11 @@ public struct Analysis: Equatable, Sendable {
         return Series(samples: pts, trend: Trend.smooth(samples: pts))
     }
 
+    /// Whether there are at least two readings with this metric, so that there is a trend to show.
+    public func hasTrend(metric: Metric, heightCm: Double) -> Bool {
+        rows.lazy.filter { metric.value(for: $0, heightCm: heightCm) != nil }.prefix(2).count == 2
+    }
+
     public func series(metric: Metric, heightCm: Double) -> Series {
         if metric == .weight { return weight }
         return series { metric.value(for: $0, heightCm: heightCm) }
@@ -173,6 +184,7 @@ public enum Trend {
     public static let dayMsInt: Int64 = 86_400_000
 
     /// Smooths weight fluctuations using locally weighted linear regression (Gaussian kernel smoothing with ridge regularization).
+    /// The samples have to be in the order of their time.
     public static func smooth(samples: [Sample], sigmaDays: Double = 3.5, lambdaReg: Double = 0.5) -> [Double] {
         guard !samples.isEmpty else { return [] }
         if samples.count == 1 { return [samples[0].value] }
@@ -182,6 +194,7 @@ public enum Trend {
         out.reserveCapacity(n)
         let cutoffMs = Int64(3.5 * sigmaDays * dayMs)
 
+        var first = 0
         for i in 0..<n {
             let ti = samples[i].timeMs
             let baseV = samples[i].value
@@ -191,9 +204,10 @@ public enum Trend {
             var wxxSum = 0.0
             var wxySum = 0.0
 
-            for j in 0..<n {
+            while ti - samples[first].timeMs > cutoffMs { first += 1 }
+            for j in first..<n {
                 let dtMs = samples[j].timeMs - ti
-                if abs(dtMs) > cutoffMs { continue }
+                if dtMs > cutoffMs { break }
 
                 let dtDays = Double(dtMs) / dayMs
                 let z = dtDays / sigmaDays

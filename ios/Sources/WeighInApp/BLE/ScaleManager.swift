@@ -8,6 +8,8 @@ import WeighInKit
 public enum ScaleState: Equatable {
     case idle
     case bluetoothOff
+    /// This device has no Bluetooth that apps can use, like the simulator.
+    case unsupported
     case needsPermission
     case searching
     case connecting
@@ -20,6 +22,7 @@ public enum ScaleState: Equatable {
         switch self {
         case .idle: return "idle"
         case .bluetoothOff: return "Bluetooth off"
+        case .unsupported: return "no Bluetooth on this device"
         case .needsPermission: return "needs permission"
         case .searching: return "searching for the scale"
         case .connecting: return "connecting"
@@ -64,6 +67,16 @@ public struct FoundDevice: Identifiable, Equatable {
     }
 }
 
+/// One line of the Bluetooth log.
+public struct LogLine: Identifiable, Equatable {
+    public let id: Int
+    public let time: String
+    public let kind: String
+    public let text: String
+
+    public var full: String { "\(time) \(kind) \(text)" }
+}
+
 /// Real CoreBluetooth BLE scale manager supporting all 4 protocols (Vitafit/Fitdays, Renpho/Yolanda,
 /// Standard Bluetooth SIG 0x181D/0x181B, and Xiaomi Mi Scale 1 & 2) plus passive broadcast decoding,
 /// raw packet diagnostics logging, and hardware-free weigh-in simulation.
@@ -71,7 +84,7 @@ public struct FoundDevice: Identifiable, Equatable {
 public final class ScaleManager: NSObject, ObservableObject {
     @Published public private(set) var state: ScaleState = .idle
     @Published public private(set) var found: [FoundDevice] = []
-    @Published public private(set) var log: [String] = []
+    @Published public private(set) var log: [LogLine] = []
     @Published public private(set) var bluetoothAuthorization: CBManagerAuthorization = CBManager.authorization
     @Published public private(set) var bluetoothState: CBManagerState = .unknown
 
@@ -79,8 +92,10 @@ public final class ScaleManager: NSObject, ObservableObject {
 
     public var units: UnitSystem = .metric
 
-    private var central: CBCentralManager!
-    private var peripheralsById: [String: CBPeripheral] = [:]
+    /// Made when it is first needed, because making it is what brings up the question about Bluetooth.
+    private var central: CBCentralManager?
+    private var nearby: [String: Nearby] = [:]
+    private var foundTimer: Timer?
     private var connectedPeripheral: CBPeripheral?
     private var activeDriver: any ScaleDriver = VitafitScaleDriver.shared
     private var activeEndpoints: DriverEndpoints?
@@ -92,6 +107,10 @@ public final class ScaleManager: NSObject, ObservableObject {
     private var discovering = false
     private var scanning = false
     private var simulating = false
+    /// A weigh-in from a scale that only broadcasts is going on.
+    private var broadcasting = false
+    /// The last broadcast that was read. The scale repeats each one, also for a while after the weigh-in.
+    private var lastBroadcast: [String: [UInt8]] = [:]
 
     private var machine = WeighInMachine()
     private var assembler = VitafitProtocol.Assembler()
@@ -105,6 +124,16 @@ public final class ScaleManager: NSObject, ObservableObject {
     private var sessionTimer: Timer?
     private var writeTimer: Timer?
     private var simWorkItems: [DispatchWorkItem] = []
+    private var teardownItem: DispatchWorkItem?
+    private var acknowledgeItem: DispatchWorkItem?
+    private var lineCount = 0
+
+    private struct Nearby {
+        var device: FoundDevice
+        /// The best signal so far in steps of 10 dB, and when it was first seen. Devices keep their place in the list this way.
+        var strength: Int
+        let order: Int
+    }
 
     private static let stampFormatter: DateFormatter = {
         let df = DateFormatter()
@@ -113,20 +142,28 @@ public final class ScaleManager: NSObject, ObservableObject {
         return df
     }()
 
-    public override init() {
-        super.init()
-        central = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
-        bluetoothState = central.state
+    public override init() { super.init() }
+
+    /// Makes the connection to Bluetooth, which asks for permission the first time.
+    private func ready() -> CBCentralManager {
+        if let central { return central }
+        let made = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
+        central = made
+        bluetoothState = made.state
         bluetoothAuthorization = CBManager.authorization
+        return made
     }
 
     public var hasPermissions: Bool {
-        let auth = CBManager.authorization
-        return auth == .allowedAlways || auth == .notDetermined
+        bluetoothAuthorization == .allowedAlways || bluetoothAuthorization == .notDetermined
     }
 
-    public var isBluetoothOn: Bool {
-        central.state == .poweredOn
+    /// A person is on the scale, so the screen should not go dark.
+    public var isWeighing: Bool {
+        switch state {
+        case .connecting, .weighing, .measuring: return true
+        default: return false
+        }
     }
 
     // MARK: - Public API
@@ -134,6 +171,7 @@ public final class ScaleManager: NSObject, ObservableObject {
     public func startListening(identifier: String?, name: String?, units: UnitSystem) {
         self.units = units
         guard identifier != nil || name != nil else { return }
+        _ = ready()
         targetId = identifier
         targetName = name
         if listening {
@@ -147,7 +185,8 @@ public final class ScaleManager: NSObject, ObservableObject {
 
     public func refresh() {
         bluetoothAuthorization = CBManager.authorization
-        bluetoothState = central.state
+        bluetoothState = central?.state ?? .unknown
+        if case .finished = state { return }
         if listening && connectedPeripheral == nil && !simulating {
             beginSearch()
         }
@@ -156,11 +195,15 @@ public final class ScaleManager: NSObject, ObservableObject {
     public func stopListening() {
         listening = false
         if !discovering { stopScan() }
-        if !simulating { teardown() }
-        if case .finished = state { } else { state = .idle }
+        // A simulated weigh-in and a finished one that is still shown end by themselves.
+        if simulating { return }
+        teardown()
+        if case .finished = state { return }
+        state = .idle
     }
 
     public func acknowledge() {
+        acknowledgeItem?.cancel()
         switch state {
         case .finished, .failed:
             state = listening ? .searching : .idle
@@ -173,6 +216,12 @@ public final class ScaleManager: NSObject, ObservableObject {
     public func startDiscovery() {
         discovering = true
         found = []
+        nearby = [:]
+        _ = ready()
+        foundTimer?.invalidate()
+        foundTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.publishFound() }
+        }
         guard checkReady() else { return }
         appendLog("evt", "BLE discovery started")
         startScan()
@@ -180,7 +229,12 @@ public final class ScaleManager: NSObject, ObservableObject {
 
     public func stopDiscovery() {
         discovering = false
-        if !listening { stopScan() }
+        foundTimer?.invalidate()
+        foundTimer = nil
+        if !listening {
+            stopScan()
+            if !simulating, !isWeighing { state = .idle }
+        }
     }
 
     public func clearLog() {
@@ -190,12 +244,14 @@ public final class ScaleManager: NSObject, ObservableObject {
     /// Runs a realistic weigh-in sequence through the exact Vitafit frame assembler and WeighInMachine pipeline.
     public func simulate(kg: Double = 72.4, ohm: Int = 468, slowdown: Int = 1) {
         switch state {
-        case .idle, .searching, .finished, .failed, .bluetoothOff, .needsPermission:
+        case .idle, .searching, .finished, .failed, .bluetoothOff, .unsupported, .needsPermission:
             break
         default:
             return
         }
+        guard !simulating else { return }
 
+        teardown()
         simulating = true
         appendLog("evt", String(format: "simulated weigh-in %.1f kg, %d ohm", kg, ohm))
         startSession()
@@ -253,6 +309,7 @@ public final class ScaleManager: NSObject, ObservableObject {
 
     private func checkReady() -> Bool {
         bluetoothAuthorization = CBManager.authorization
+        guard let central else { return false }
         bluetoothState = central.state
 
         if bluetoothAuthorization == .denied || bluetoothAuthorization == .restricted {
@@ -264,7 +321,7 @@ public final class ScaleManager: NSObject, ObservableObject {
             return false
         }
         if central.state == .poweredOff || central.state == .unsupported {
-            state = .bluetoothOff
+            state = central.state == .unsupported ? .unsupported : .bluetoothOff
             return false
         }
         if central.state != .poweredOn {
@@ -275,7 +332,7 @@ public final class ScaleManager: NSObject, ObservableObject {
     }
 
     private func startScan() {
-        guard central.state == .poweredOn, !scanning else { return }
+        guard let central, central.state == .poweredOn, !scanning else { return }
         scanning = true
         central.scanForPeripherals(
             withServices: nil,
@@ -286,7 +343,43 @@ public final class ScaleManager: NSObject, ObservableObject {
     private func stopScan() {
         guard scanning else { return }
         scanning = false
-        central.stopScan()
+        central?.stopScan()
+    }
+
+    private func note(_ device: FoundDevice) {
+        let strength = device.rssi / 10
+        if var known = nearby[device.id] {
+            known.device = device
+            known.strength = max(known.strength, strength)
+            nearby[device.id] = known
+        } else if nearby.count < 300 || device.likely {
+            nearby[device.id] = Nearby(device: device, strength: strength, order: nearby.count)
+        }
+    }
+
+    private func publishFound() {
+        let sorted = nearby.values.sorted { a, b in
+            if a.device.likely != b.device.likely { return a.device.likely }
+            return a.strength != b.strength ? a.strength > b.strength : a.order < b.order
+        }
+        let list = sorted.prefix(150).map(\.device)
+        if list != found { found = list }
+    }
+
+    /// Reads a scale that broadcasts its weight. Returns false when it has to be connected to instead.
+    private func readBroadcast(_ serviceData: [String: [UInt8]], name: String) -> Bool {
+        guard let reading = ScaleDrivers.parseAdvertisement(serviceData: serviceData) else {
+            return XiaomiScaleProtocol.isBroadcast(serviceData)
+        }
+        guard serviceData != lastBroadcast else { return true }
+        lastBroadcast = serviceData
+        appendLog("adv", "broadcast from \(name): \(reading)")
+        if !broadcasting {
+            startSession()
+            broadcasting = true
+        }
+        apply(machine.onReading(reading, nowMs: Self.nowMs(), driver: XiaomiScaleDriver.shared))
+        return true
     }
 
     // MARK: - Connecting & Session
@@ -298,7 +391,7 @@ public final class ScaleManager: NSObject, ObservableObject {
         startSession()
         connectedPeripheral = peripheral
         peripheral.delegate = self
-        central.connect(peripheral, options: nil)
+        central?.connect(peripheral, options: nil)
 
         connectTimer?.invalidate()
         connectTimer = Timer.scheduledTimer(withTimeInterval: 12.0, repeats: false) { [weak self] _ in
@@ -312,6 +405,8 @@ public final class ScaleManager: NSObject, ObservableObject {
     }
 
     private func startSession() {
+        teardownItem?.cancel()
+        acknowledgeItem?.cancel()
         machine = WeighInMachine(units: units)
         assembler = VitafitProtocol.Assembler()
         writeQueue.removeAll()
@@ -332,7 +427,7 @@ public final class ScaleManager: NSObject, ObservableObject {
         sessionTimer = Timer.scheduledTimer(withTimeInterval: 50.0, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                if self.connectedPeripheral != nil || self.simulating {
+                if self.connectedPeripheral != nil || self.simulating || self.broadcasting {
                     self.fail("The weigh-in took too long.")
                 }
             }
@@ -340,6 +435,8 @@ public final class ScaleManager: NSObject, ObservableObject {
     }
 
     private func teardown() {
+        teardownItem?.cancel()
+        teardownItem = nil
         tickTimer?.invalidate()
         tickTimer = nil
         sessionTimer?.invalidate()
@@ -355,9 +452,10 @@ public final class ScaleManager: NSObject, ObservableObject {
         activeEndpoints = nil
         isWriting = false
         simulating = false
+        broadcasting = false
         if let p = connectedPeripheral {
             p.delegate = nil
-            central.cancelPeripheralConnection(p)
+            central?.cancelPeripheralConnection(p)
         }
         connectedPeripheral = nil
         activeDriver = VitafitScaleDriver.shared
@@ -369,16 +467,19 @@ public final class ScaleManager: NSObject, ObservableObject {
         state = .failed(message)
         if listening {
             cooldownUntilMs = Self.nowMs() + 3_000
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
-                guard let self else { return }
-                if case .failed = self.state {
-                    self.acknowledge()
-                }
-            }
+            acknowledge(after: 4.0)
         }
     }
 
-    private func onData(_ bytes: [UInt8]) {
+    /// Goes back to waiting for the scale after the result has been on the screen for a while.
+    private func acknowledge(after seconds: TimeInterval) {
+        acknowledgeItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.acknowledge() }
+        acknowledgeItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+    }
+
+    private func onData(_ bytes: [UInt8], from characteristic: String = "") {
         appendLog("rx", VitafitProtocol.hex(bytes))
         if activeDriver is VitafitScaleDriver {
             for frame in assembler.feed(bytes) {
@@ -387,7 +488,7 @@ public final class ScaleManager: NSObject, ObservableObject {
                 }
             }
         } else {
-            let readings = activeDriver.parseData(bytes, units: units)
+            let readings = activeDriver.parseData(bytes, from: characteristic, units: units)
             for reading in readings {
                 apply(machine.onReading(reading, nowMs: Self.nowMs(), driver: activeDriver))
             }
@@ -417,17 +518,11 @@ public final class ScaleManager: NSObject, ObservableObject {
         state = .finished(result)
         results.send(result)
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            self?.teardown()
-        }
-        if listening {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) { [weak self] in
-                guard let self else { return }
-                if case .finished = self.state {
-                    self.acknowledge()
-                }
-            }
-        }
+        // The last answer to the scale still has to go out.
+        let item = DispatchWorkItem { [weak self] in self?.teardown() }
+        teardownItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
+        acknowledge(after: 6.0)
     }
 
     private func send(_ bytes: [UInt8]) {
@@ -472,7 +567,8 @@ public final class ScaleManager: NSObject, ObservableObject {
 
     private func appendLog(_ kind: String, _ text: String) {
         let stamp = Self.stampFormatter.string(from: Date())
-        log.append("\(stamp) \(kind) \(text)")
+        lineCount += 1
+        log.append(LogLine(id: lineCount, time: stamp, kind: kind, text: text))
         if log.count > 300 {
             log.removeFirst(log.count - 300)
         }
@@ -503,17 +599,14 @@ extension ScaleManager: CBCentralManagerDelegate {
             self.bluetoothAuthorization = CBManager.authorization
             self.appendLog("evt", "Bluetooth state: \(newState.rawValue)")
             if newState == .poweredOn {
-                if self.discovering {
-                    self.startScan()
-                } else if self.listening && self.connectedPeripheral == nil && !self.simulating {
-                    self.beginSearch()
-                }
-            } else if newState == .poweredOff || newState == .unsupported {
-                self.stopScan()
-                if self.listening { self.state = .bluetoothOff }
-            } else if newState == .unauthorized {
-                self.stopScan()
-                if self.listening { self.state = .needsPermission }
+                if self.discovering { self.startScan() }
+                self.refresh()
+            } else if newState == .poweredOff || newState == .unsupported || newState == .unauthorized {
+                // The system has already ended the scan and the connection.
+                self.scanning = false
+                if self.simulating { return }
+                self.teardown()
+                if self.listening { _ = self.checkReady() }
             }
         }
     }
@@ -538,11 +631,8 @@ extension ScaleManager: CBCentralManagerDelegate {
                 serviceDataMap[BLEUUIDHelper.normalize(uuid.uuidString)] = [UInt8](data)
             }
         }
-        let mfrBytes: [UInt8]? = (advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data).map { [UInt8]($0) }
 
         Task { @MainActor in
-            self.peripheralsById[id] = peripheral
-
             let brand = ScaleDrivers.detectBrand(name: name, serviceUUIDs: serviceUUIDs)
             let hasService = brand != nil
                 || serviceUUIDs.contains(VitafitProtocol.serviceUUID)
@@ -563,14 +653,7 @@ extension ScaleManager: CBCentralManagerDelegate {
                     brandHint: brand,
                     servicesSummary: shortServices
                 )
-                var updated = self.found.filter { $0.id != id }
-                updated.append(device)
-                updated.sort { a, b in
-                    if a.likely != b.likely { return a.likely }
-                    return a.rssi > b.rssi
-                }
-                if updated.count > 150 { updated = Array(updated.prefix(150)) }
-                self.found = updated
+                self.note(device)
 
                 if hasService, let firstSvc = serviceDataMap.first {
                     self.appendLog("adv", "\(name ?? id) svc \(firstSvc.key.prefix(8)) \(VitafitProtocol.hex(firstSvc.value))")
@@ -583,18 +666,7 @@ extension ScaleManager: CBCentralManagerDelegate {
                     || (name != nil && self.targetName != nil && name == self.targetName)
 
                 if matchesTarget {
-                    // Check passive broadcast reading first (Xiaomi Mi Scale / broadcast Renpho)
-                    if let broadcast = ScaleDrivers.parseAdvertisement(
-                        serviceData: serviceDataMap.isEmpty ? nil : serviceDataMap,
-                        manufacturerData: mfrBytes
-                    ) {
-                        self.appendLog("adv", "broadcast from \(name ?? id): \(broadcast)")
-                        if case .searching = self.state {
-                            self.machine = WeighInMachine(units: self.units)
-                        }
-                        self.apply(self.machine.onReading(broadcast, nowMs: Self.nowMs(), driver: XiaomiScaleDriver.shared))
-                        return
-                    }
+                    if self.readBroadcast(serviceDataMap, name: name ?? id) { return }
                     self.connect(to: peripheral)
                 }
             }
@@ -730,9 +802,10 @@ extension ScaleManager: CBPeripheralDelegate {
 
     nonisolated public func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         let data = characteristic.value
+        let source = BLEUUIDHelper.normalize(characteristic.uuid.uuidString)
         Task { @MainActor in
             guard peripheral == self.connectedPeripheral, let data else { return }
-            self.onData([UInt8](data))
+            self.onData([UInt8](data), from: source)
         }
     }
 }

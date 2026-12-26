@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Combine
+import UIKit
 #if canImport(WeighInKit)
 import WeighInKit
 #endif
@@ -25,14 +26,17 @@ public final class AppState: ObservableObject {
     @Published public private(set) var settings: AppSettings
     @Published public private(set) var analysis: Analysis
     @Published public private(set) var lastHealthSync: HealthSyncOutcome?
+    @Published public private(set) var isHealthBusy = false
     @Published public var toast: ToastMessage?
+    /// The data could not be read or saved. Shown as an alert.
+    @Published public var problem: DataFile.Problem?
 
     private var toastAction: (() -> Void)?
     private var toastDismissTask: Task<Void, Never>?
     private var healthSyncTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
 
-    public init(repository: WeighInRepository = WeighInRepository(baseDirectory: WeighInRepository.defaultLocation())) {
+    public init(repository: WeighInRepository = WeighInRepository(baseDirectory: WeighInRepository.defaultLocation(), saveDelay: 0.5)) {
         self.repository = repository
         self.scaleManager = ScaleManager()
         self.healthSync = HealthKitSync()
@@ -40,16 +44,25 @@ public final class AppState: ObservableObject {
         self.analysis = Analysis(rows: repository.measurements)
         self.scaleManager.units = repository.settings.unitSystem
 
-        // Forward scale state updates and handle finished scale weigh-ins
-        scaleManager.objectWillChange
-            .sink { [weak self] _ in self?.objectWillChange.send() }
-            .store(in: &cancellables)
+        repository.onProblem { [weak self] problem in self?.problem = problem }
 
         scaleManager.results
             .receive(on: DispatchQueue.main)
             .sink { [weak self] result in
                 self?.handleScaleResult(result)
             }
+            .store(in: &cancellables)
+
+        // The screen stays on while someone stands on the scale.
+        scaleManager.$state
+            .map { state -> Bool in
+                switch state {
+                case .connecting, .weighing, .measuring: return true
+                default: return false
+                }
+            }
+            .removeDuplicates()
+            .sink { UIApplication.shared.isIdleTimerDisabled = $0 }
             .store(in: &cancellables)
     }
 
@@ -61,7 +74,9 @@ public final class AppState: ObservableObject {
     public var unitSystem: UnitSystem { settings.unitSystem }
     public var latestMeasurement: Measurement? { analysis.latest }
     public var previousMeasurement: Measurement? { analysis.previous }
-    public var pendingHealthCount: Int { measurements.filter { $0.rev != $0.healthSyncedRev }.count }
+    public var pendingHealthCount: Int {
+        measurements.filter { $0.rev != $0.healthSyncedRev }.count + repository.healthDeletions.count
+    }
 
     public var selectedMetric: Metric {
         Metric(rawValue: settings.trendsMetric) ?? .weight
@@ -74,17 +89,25 @@ public final class AppState: ObservableObject {
     // MARK: - Lifecycle
 
     public func onSceneActive() {
-        if settings.profileSet && settings.isScalePaired {
-            scaleManager.startListening(
-                identifier: settings.scaleIdentifier,
-                name: settings.scaleName,
-                units: settings.unitSystem
-            )
-        }
+        listen()
+        if settings.healthKitEnabled && pendingHealthCount > 0 { scheduleHealthSync() }
     }
 
     public func onSceneBackground() {
         scaleManager.stopListening()
+        flush()
+    }
+
+    /// Writes what is still waiting to be saved.
+    public func flush() { repository.flush() }
+
+    private func listen() {
+        guard settings.profileSet && settings.isScalePaired else { return scaleManager.stopListening() }
+        scaleManager.startListening(
+            identifier: settings.scaleIdentifier,
+            name: settings.scaleName,
+            units: settings.unitSystem
+        )
     }
 
     // MARK: - Measurements & Scale Results
@@ -183,29 +206,26 @@ public final class AppState: ObservableObject {
         let count = repository.recalculateAll()
         reloadAnalysis()
         if count > 0 { scheduleHealthSync() }
-        showToast("Recalculated \(count) reading\(count == 1 ? "" : "s").")
+        showToast(count == 0 ? "All estimates already fit your profile." : "Recalculated \(count) reading\(count == 1 ? "" : "s").")
     }
 
     public func clearAllMeasurements() {
         repository.clearAllMeasurements()
         reloadAnalysis()
+        scheduleHealthSync()
         showToast("All readings deleted.")
     }
 
     // MARK: - Settings
 
     public func updateSettings(_ transform: (inout AppSettings) -> Void) {
+        let old = settings
         repository.updateSettings(transform)
+        guard repository.settings != old else { return }
         settings = repository.settings
         scaleManager.units = settings.unitSystem
-        if settings.profileSet && settings.isScalePaired {
-            scaleManager.startListening(
-                identifier: settings.scaleIdentifier,
-                name: settings.scaleName,
-                units: settings.unitSystem
-            )
-        } else if !settings.isScalePaired {
-            scaleManager.stopListening()
+        if settings.profileSet != old.profileSet || settings.scaleIdentifier != old.scaleIdentifier || settings.scaleName != old.scaleName {
+            listen()
         }
     }
 
@@ -226,12 +246,16 @@ public final class AppState: ObservableObject {
     // MARK: - HealthKit Sync
 
     public func setHealthKitEnabled(_ enabled: Bool) async {
-        if !enabled {
+        guard enabled else {
+            healthSyncTask?.cancel()
             updateSettings { $0.healthKitEnabled = false }
             return
         }
-        if let err = await healthSync.requestAuthorization(extras: settings.healthKitExtras) {
-            showToast(err)
+        isHealthBusy = true
+        let problem = await healthSync.requestAuthorization(extras: settings.healthKitExtras)
+        isHealthBusy = false
+        if let problem {
+            showToast(problem)
             return
         }
         updateSettings { $0.healthKitEnabled = true }
@@ -240,51 +264,66 @@ public final class AppState: ObservableObject {
 
     public func setHealthKitExtras(_ enabled: Bool) async {
         if enabled && settings.healthKitEnabled {
-            if let err = await healthSync.requestAuthorization(extras: true) {
-                showToast(err)
+            isHealthBusy = true
+            let problem = await healthSync.requestAuthorization(extras: true)
+            isHealthBusy = false
+            if let problem {
+                showToast(problem)
                 return
             }
         }
         updateSettings { $0.healthKitExtras = enabled }
+        // Also when switching on: it takes the values out that earlier versions wrote wrongly.
+        await healthSync.removeExtras()
         if enabled && settings.healthKitEnabled {
             await syncHealthNow(resendAll: true)
         }
     }
 
+    /// Sends what is waiting, and says how it went.
     public func syncHealthNow(resendAll: Bool = false) async {
-        guard settings.healthKitEnabled else { return }
-        if resendAll {
-            repository.markAllUnsynced()
-            reloadAnalysis()
-        }
-        let result = await healthSync.sync(measurements: measurements, extras: settings.healthKitExtras)
-        if !result.synced.isEmpty {
-            repository.markSynced(idsAndRevs: result.synced)
-            reloadAnalysis()
-        }
-        lastHealthSync = result.outcome
-        if let err = result.outcome.error {
+        guard settings.healthKitEnabled, !isHealthBusy else { return }
+        if resendAll { repository.markAllUnsynced() }
+        let outcome = await sendToHealth()
+        if let err = outcome.error {
             showToast("Apple Health sync failed: \(err)")
         } else if resendAll {
-            let n = result.outcome.written
+            let n = outcome.written
             showToast("Sent \(n) reading\(n == 1 ? "" : "s") to Apple Health.")
         } else {
-            showToast("Synced with Apple Health.")
+            showToast("Apple Health is up to date.")
         }
     }
 
+    private func sendToHealth() async -> HealthSyncOutcome {
+        isHealthBusy = true
+        let result = await healthSync.sync(
+            measurements: repository.measurements,
+            deletions: repository.healthDeletions,
+            extras: settings.healthKitExtras,
+            heightCm: settings.heightCm
+        )
+        isHealthBusy = false
+        repository.markSynced(idsAndRevs: result.synced)
+        repository.markDeletionsSynced(result.deleted)
+        lastHealthSync = result.outcome
+        reloadAnalysis()
+        return result.outcome
+    }
+
+    /// Sends soon. The delay lets a quick "Undo" cancel out before anything leaves the app.
     private func scheduleHealthSync() {
         guard settings.healthKitEnabled else { return }
         healthSyncTask?.cancel()
         healthSyncTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled, let self else { return }
-            let result = await self.healthSync.sync(measurements: self.measurements, extras: self.settings.healthKitExtras)
-            if !result.synced.isEmpty {
-                self.repository.markSynced(idsAndRevs: result.synced)
-                self.reloadAnalysis()
-            }
-            self.lastHealthSync = result.outcome
+            repeat {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                if !self.isHealthBusy {
+                    _ = await self.sendToHealth()
+                    return
+                }
+            } while true
         }
     }
 
@@ -317,6 +356,7 @@ public final class AppState: ObservableObject {
         }
     }
 
+    /// Has to follow every change of the readings.
     private func reloadAnalysis() {
         analysis = Analysis(rows: repository.measurements)
     }
