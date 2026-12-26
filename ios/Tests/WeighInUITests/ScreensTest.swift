@@ -191,6 +191,8 @@ final class ScreensTest: XCTestCase {
         allowBluetooth()
         picture("10-pair", after: 1)
         tap("Diagnostics", scroll: true)
+        see("Bluetooth state")
+        tap("Clear log")
         see("No Bluetooth events logged yet")
         tap("Simulate")
         see("Saved 159.6 lb")
