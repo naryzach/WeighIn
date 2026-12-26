@@ -90,11 +90,12 @@ public struct TrendChartView: View {
                         }
 
                         // X-axis date labels
-                        let count = w > 340 ? 5 : 4
                         let spanDays = spanMs / 86_400_000.0
+                        // "Oct 2025" needs more room than "Oct 3".
+                        let count = spanDays > 400 ? (w > 340 ? 4 : 3) : (w > 340 ? 5 : 4)
                         for i in 0...count {
                             let t = fromMs + Int64(Double(toMs - fromMs) * Double(i) / Double(count))
-                            let text = WeighInFormatters.formatShort(t, withYear: spanDays > 400)
+                            let text = spanDays > 400 ? WeighInFormatters.formatMonthYear(t) : WeighInFormatters.formatShort(t)
                             let resolved = ctx.resolve(
                                 Text(text).font(.system(size: 10)).foregroundColor(palette.onSurfaceVariant)
                             )
@@ -171,7 +172,7 @@ public struct TrendChartView: View {
                     let trendStr = String(format: "%.\(decimals)f", locale: Locale(identifier: "en_US_POSIX"), trend[idx])
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(WeighInFormatters.formatDay(s.timeMs))  \(rawStr)\(unitSuffix)")
+                        Text("\(spanMs > 330 * 86_400_000.0 ? WeighInFormatters.formatDayWithYear(s.timeMs) : WeighInFormatters.formatDay(s.timeMs))  \(rawStr)\(unitSuffix)")
                             .font(.caption2)
                             .fontWeight(.semibold)
                         Text("trend \(trendStr)\(unitSuffix)")
@@ -184,29 +185,38 @@ public struct TrendChartView: View {
                     .background(palette.inverseSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .position(
-                        x: min(max(px, 76), max(76, geo.size.width - 76)),
+                        x: min(max(px, 96), max(96, geo.size.width - 96)),
                         y: topPadding + 18
                     )
                     .allowsHitTesting(false)
                 }
             }
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        guard !compact, !samples.isEmpty else { return }
-                        let frac = Double((value.location.x - leftPadding) / chartW)
-                        let clamped = min(max(frac, 0.0), 1.0)
-                        let targetT = fromMs + Int64(clamped * spanMs)
-                        selectedIndex = samples.indices.min { a, b in
-                            abs(samples[a].timeMs - targetT) < abs(samples[b].timeMs - targetT)
-                        }
-                    }
-            )
+            // From a distance on, so that a drag up or down over the chart still scrolls the page.
+            .gesture(DragGesture(minimumDistance: 15).onChanged { select(at: $0.location.x, chartW: chartW, spanMs: spanMs) })
+            .simultaneousGesture(SpatialTapGesture().onEnded { select(at: $0.location.x, chartW: chartW, spanMs: spanMs) })
+            // On the Today page the whole card is a button.
+            .allowsHitTesting(!compact)
             .onChange(of: samples.count) { _ in selectedIndex = nil }
             .onChange(of: fromMs) { _ in selectedIndex = nil }
         }
         .frame(height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenSummary)
+    }
+
+    private func select(at x: CGFloat, chartW: CGFloat, spanMs: Double) {
+        let frac = Double((x - leftPadding) / chartW)
+        let targetT = fromMs + Int64(min(max(frac, 0.0), 1.0) * spanMs)
+        selectedIndex = samples.indices.min { a, b in
+            abs(samples[a].timeMs - targetT) < abs(samples[b].timeMs - targetT)
+        }
+    }
+
+    private var spokenSummary: String {
+        guard let first = trend.first, let last = trend.last else { return "Chart without readings" }
+        func text(_ v: Double) -> String { "\(WeighInFormatters.plain(v, decimals: decimals)) \(unit)" }
+        return "Chart of \(samples.count) readings. The trend goes from \(text(first)) to \(text(last))."
     }
 
     private func computeRange() -> (lo: Double, hi: Double, step: Double) {
@@ -216,10 +226,7 @@ public struct TrendChartView: View {
     }
 
     private static func formatAxis(_ v: Double, step: Double) -> String {
-        if step >= 1.0 || abs(v - v.rounded()) < 1e-9 {
-            return "\(Int(v.rounded()))"
-        }
-        return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), v)
+        String(format: "%.\(WeighInFormatters.axisDecimals(step: step))f", locale: Locale(identifier: "en_US_POSIX"), v)
     }
 
     private static func niceRange(min minV: Double, max maxV: Double) -> (lo: Double, hi: Double, step: Double) {

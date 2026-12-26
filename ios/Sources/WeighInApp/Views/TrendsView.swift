@@ -32,8 +32,7 @@ public struct TrendsView: View {
                     // Metric dropdown
                     Menu {
                         ForEach(Metric.allCases, id: \.self) { m in
-                            let count = state.analysis.series(metric: m, heightCm: s.heightCm).samples.count
-                            let enough = m == .weight || count >= 2
+                            let enough = m == .weight || state.analysis.hasTrend(metric: m, heightCm: s.heightCm)
                             Button {
                                 state.updateSettings { $0.trendsMetric = m.rawValue }
                             } label: {
@@ -125,6 +124,7 @@ public struct TrendsView: View {
             .padding(.bottom, 28)
         }
         .background(palette.background.ignoresSafeArea())
+        .statusBarCover()
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
@@ -162,6 +162,8 @@ private struct DropdownChip: View {
                 .stroke(palette.outlineVariant, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(value)")
     }
 }
 

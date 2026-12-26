@@ -14,16 +14,24 @@ public struct SettingsView: View {
     public let onNavigate: (AppRoute) -> Void
 
     @State private var showingImporter = false
-    @State private var exportFileURL: URL? = nil
-    @State private var showingShareSheet = false
+    @State private var exported: ExportedFile?
     @State private var showingDeleteConfirm = false
-    @State private var healthBusy = false
 
     public init(onNavigate: @escaping (AppRoute) -> Void) {
         self.onNavigate = onNavigate
     }
 
+    private struct ExportedFile: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
     private var s: AppSettings { state.settings }
+    private var healthBusy: Bool { state.isHealthBusy }
+
+    private static var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
 
     public var body: some View {
         ScrollView {
@@ -48,18 +56,8 @@ public struct SettingsView: View {
                     .foregroundColor(palette.onSurface)
 
                     HStack(spacing: 10) {
-                        Button {
-                            onNavigate(.pair)
-                        } label: {
-                            Text(s.isScalePaired ? "Change scale" : "Set up scale")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 9)
-                                .background(palette.primary)
-                                .foregroundColor(palette.onPrimary)
-                                .clipShape(Capsule())
-                        }
+                        Button(s.isScalePaired ? "Change scale" : "Set up scale") { onNavigate(.pair) }
+                            .buttonStyle(FilledButtonStyle())
 
                         if s.isScalePaired {
                             Button("Forget") {
@@ -90,11 +88,7 @@ public struct SettingsView: View {
                         Toggle(isOn: Binding(
                             get: { s.healthKitEnabled },
                             set: { enabled in
-                                Task {
-                                    healthBusy = true
-                                    await state.setHealthKitEnabled(enabled)
-                                    healthBusy = false
-                                }
+                                Task { await state.setHealthKitEnabled(enabled) }
                             }
                         )) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -112,18 +106,14 @@ public struct SettingsView: View {
                         Toggle(isOn: Binding(
                             get: { s.healthKitExtras },
                             set: { enabled in
-                                Task {
-                                    healthBusy = true
-                                    await state.setHealthKitExtras(enabled)
-                                    healthBusy = false
-                                }
+                                Task { await state.setHealthKitExtras(enabled) }
                             }
                         )) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Also share lean mass and resting burn")
+                                Text("Also share lean mass and BMI")
                                     .font(.body)
                                     .foregroundColor(palette.onSurface)
-                                Text("Writes lean body mass and basal energy burned alongside weight and body fat.")
+                                Text("Turning this off takes them out of Apple Health again.")
                                     .font(.caption)
                                     .foregroundColor(palette.onSurfaceVariant)
                             }
@@ -137,7 +127,7 @@ public struct SettingsView: View {
                                     return "Last sync failed: \(err)"
                                 } else if state.pendingHealthCount > 0 {
                                     let n = state.pendingHealthCount
-                                    return "\(n) reading\(n == 1 ? "" : "s") waiting to be sent."
+                                    return "\(n) change\(n == 1 ? "" : "s") waiting to be sent."
                                 } else if let last = state.lastHealthSync {
                                     return "Up to date (last sync \(WeighInFormatters.relativeTime(last.atMs)))."
                                 } else {
@@ -151,28 +141,20 @@ public struct SettingsView: View {
 
                             HStack(spacing: 10) {
                                 Button("Sync now") {
-                                    Task {
-                                        healthBusy = true
-                                        await state.syncHealthNow(resendAll: false)
-                                        healthBusy = false
-                                    }
+                                    Task { await state.syncHealthNow(resendAll: false) }
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(healthBusy)
 
                                 Button("Send all again") {
-                                    Task {
-                                        healthBusy = true
-                                        await state.syncHealthNow(resendAll: true)
-                                        healthBusy = false
-                                    }
+                                    Task { await state.syncHealthNow(resendAll: true) }
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(healthBusy)
                             }
                         }
 
-                        Text("WeighIn only writes to Apple Health; it never reads your other health records.")
+                        Text("WeighIn only writes to Apple Health; it never reads your other health records. A reading you edit or delete here changes there too.")
                             .font(.caption)
                             .foregroundColor(palette.onSurfaceVariant)
                     }
@@ -201,7 +183,7 @@ public struct SettingsView: View {
                     }
 
                     Text(
-                        "Import reads spreadsheets from other weight apps: it detects delimiters, strips UTF-8 BOM, and locates date, weight (kg or lb), and optional body fat columns."
+                        "Import also reads CSV files from other weight apps. The file needs a column with the date and one with the weight in kg or lb. Readings you already have are left out."
                     )
                     .font(.caption)
                     .foregroundColor(palette.onSurfaceVariant)
@@ -237,7 +219,7 @@ public struct SettingsView: View {
 
                 // About & Privacy
                 SectionCard(title: "About") {
-                    Text("WeighIn 1.0.3")
+                    Text("WeighIn \(Self.version)")
                         .font(.body)
                         .fontWeight(.medium)
                         .foregroundColor(palette.onSurface)
@@ -260,6 +242,7 @@ public struct SettingsView: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(palette.background.ignoresSafeArea())
         .navigationTitle("Settings")
         #if os(iOS)
@@ -272,20 +255,16 @@ public struct SettingsView: View {
         ) { result in
             handleImportResult(result)
         }
-        #if os(iOS)
-        .sheet(isPresented: $showingShareSheet) {
-            if let url = exportFileURL {
-                ActivityShareSheet(items: [url])
-            }
+        .sheet(item: $exported) { file in
+            ActivityShareSheet(items: [file.url])
         }
-        #endif
         .alert("Delete everything?", isPresented: $showingDeleteConfirm) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
                 state.clearAllMeasurements()
             }
         } message: {
-            Text("All readings will be removed from this app. This cannot be undone. Export a CSV first if you want a copy.")
+            Text("All readings will be removed from this app\(s.healthKitEnabled ? " and from Apple Health" : ""). This cannot be undone. Export a CSV first if you want a copy.")
         }
     }
 
@@ -294,8 +273,7 @@ public struct SettingsView: View {
         let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("weighin.csv")
         do {
             try csv.write(to: tempURL, atomically: true, encoding: .utf8)
-            exportFileURL = tempURL
-            showingShareSheet = true
+            exported = ExportedFile(url: tempURL)
         } catch {
             state.showToast("Could not prepare CSV export.")
         }
@@ -307,25 +285,32 @@ public struct SettingsView: View {
             state.showToast("Could not open the selected file.")
         case .success(let urls):
             guard let url = urls.first else { return }
-            let accessed = url.startAccessingSecurityScopedResource()
-            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                guard let text = String(data: data, encoding: .utf8)
-                    ?? String(data: data, encoding: .isoLatin1)
-                else {
-                    state.showToast("Could not decode the CSV file.")
+            Task {
+                // Not on the main thread: a file in iCloud may have to be downloaded first.
+                guard let data = await Task.detached(operation: { Self.read(url) }).value else {
+                    state.showToast("Could not read the file.")
                     return
                 }
-                state.importCsvText(text)
-            } catch {
-                state.showToast("Could not read the file.")
+                state.importCsvText(Self.text(from: data))
             }
         }
     }
+
+    private nonisolated static func read(_ url: URL) -> Data? {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        var data: Data?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: nil) { data = try? Data(contentsOf: $0) }
+        return data
+    }
+
+    /// Spreadsheet programs write UTF-8, or UTF-16 with a mark at the start, or an old one-byte encoding.
+    private nonisolated static func text(from data: Data) -> String {
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]), let text = String(data: data, encoding: .utf16) { return text }
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+    }
 }
 
-#if os(iOS)
 private struct ActivityShareSheet: UIViewControllerRepresentable {
     let items: [Any]
 
@@ -335,4 +320,3 @@ private struct ActivityShareSheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
-#endif

@@ -18,7 +18,7 @@ public struct PrivacyView: View {
                 )
                 section(
                     title: "Apple Health (HealthKit)",
-                    body: "If you turn sharing on in Settings, WeighIn writes your weight and body fat percentage (and, only if you also enable extras, lean body mass and basal energy burned) to Apple Health. WeighIn is write-only; it never reads your other health records. You can turn sharing off at any time."
+                    body: "If you turn sharing on in Settings, WeighIn writes your weight and body fat percentage (and, only if you also turn those on, lean body mass and BMI) to Apple Health. A reading you delete here is deleted there too. WeighIn is write-only; it never reads your other health records. You can turn sharing off at any time."
                 )
                 section(
                     title: "Backups & CSV Export",

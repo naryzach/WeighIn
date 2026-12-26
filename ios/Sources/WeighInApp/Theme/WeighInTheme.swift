@@ -51,6 +51,8 @@ public struct WeighInPalette: Sendable {
     public let onErrorContainer: Color
     public let inverseSurface: Color
     public let inverseOnSurface: Color
+    /// The color of a button on `inverseSurface`.
+    public let inversePrimary: Color
     public let extra: ExtraColors
 
     public static let light = WeighInPalette(
@@ -84,9 +86,10 @@ public struct WeighInPalette: Sendable {
         onErrorContainer: Color(hex: 0x410002),
         inverseSurface: Color(hex: 0x24312F),
         inverseOnSurface: Color(hex: 0xEBF2F0),
+        inversePrimary: Color(hex: 0x58D6C4),
         extra: ExtraColors(
-            good: Color(hex: 0x2E9E5B),
-            warn: Color(hex: 0xD97706),
+            good: Color(hex: 0x1B7440),
+            warn: Color(hex: 0x9A5200),
             trend: Color(hex: 0x00796B),
             dots: Color(hex: 0x7A8B99),
             goal: Color(hex: 0xC2570C)
@@ -124,6 +127,7 @@ public struct WeighInPalette: Sendable {
         onErrorContainer: Color(hex: 0xFFDAD6),
         inverseSurface: Color(hex: 0xE2EBE8),
         inverseOnSurface: Color(hex: 0x121C1A),
+        inversePrimary: Color(hex: 0x00695C),
         extra: ExtraColors(
             good: Color(hex: 0x55C987),
             warn: Color(hex: 0xF2A33C),
@@ -187,6 +191,27 @@ public struct WeighInTheme<Content: View>: View {
 
 // MARK: - Reusable Cards & Tiles
 
+/// The filled button for the one main thing to do on a card or page.
+public struct FilledButtonStyle: ButtonStyle {
+    @Environment(\.weighInPalette) private var palette
+    @Environment(\.isEnabled) private var isEnabled
+    let wide: Bool
+
+    public init(wide: Bool = false) { self.wide = wide }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(wide ? .headline : .subheadline.weight(.semibold))
+            .frame(maxWidth: wide ? .infinity : nil)
+            .padding(.horizontal, 18)
+            .padding(.vertical, wide ? 14 : 11)
+            .background(palette.primary)
+            .foregroundColor(palette.onPrimary)
+            .clipShape(RoundedRectangle(cornerRadius: wide ? 14 : 22, style: .continuous))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+    }
+}
+
 public struct SectionCard<Content: View>: View {
     @Environment(\.weighInPalette) private var palette
     let title: String?
@@ -240,7 +265,7 @@ public struct StatTile: View {
                 .font(.title3)
                 .fontWeight(.semibold)
                 .foregroundColor(palette.onSurface)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.6)
                 .lineLimit(1)
             if let hint {
                 Text(hint)
@@ -249,91 +274,26 @@ public struct StatTile: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
-// MARK: - Formatting Helpers
+// MARK: - Status bar
 
-public enum WeighInFormatters {
-    private static let dateFmt: DateFormatter = {
-        let df = DateFormatter()
-        df.dateStyle = .medium
-        df.timeStyle = .none
-        return df
-    }()
+public extension View {
+    /// For pages without a navigation bar: what scrolls up does not show through behind the clock.
+    func statusBarCover() -> some View { modifier(StatusBarCover()) }
+}
 
-    private static let timeFmt: DateFormatter = {
-        let df = DateFormatter()
-        df.dateStyle = .none
-        df.timeStyle = .short
-        return df
-    }()
+private struct StatusBarCover: ViewModifier {
+    @Environment(\.weighInPalette) private var palette
 
-    private static let dayFmt: DateFormatter = {
-        let df = DateFormatter()
-        df.dateFormat = "EEE, MMM d"
-        return df
-    }()
-
-    private static let monthFmt: DateFormatter = {
-        let df = DateFormatter()
-        df.dateFormat = "MMMM yyyy"
-        return df
-    }()
-
-    private static let shortFmt: DateFormatter = {
-        let df = DateFormatter()
-        df.dateFormat = "MMM d"
-        return df
-    }()
-
-    private static let shortYearFmt: DateFormatter = {
-        let df = DateFormatter()
-        df.dateFormat = "MMM d, yy"
-        return df
-    }()
-
-    public static func date(from ms: Int64) -> Date {
-        Date(timeIntervalSince1970: Double(ms) / 1000.0)
-    }
-
-    public static func formatDate(_ ms: Int64) -> String {
-        dateFmt.string(from: date(from: ms))
-    }
-
-    public static func formatTime(_ ms: Int64) -> String {
-        timeFmt.string(from: date(from: ms))
-    }
-
-    public static func formatDay(_ ms: Int64) -> String {
-        dayFmt.string(from: date(from: ms))
-    }
-
-    public static func formatMonth(_ ms: Int64) -> String {
-        monthFmt.string(from: date(from: ms))
-    }
-
-    public static func formatShort(_ ms: Int64, withYear: Bool = false) -> String {
-        (withYear ? shortYearFmt : shortFmt).string(from: date(from: ms))
-    }
-
-    public static func relativeTime(_ ms: Int64, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> String {
-        let minutes = (nowMs - ms) / 60_000
-        let d = date(from: ms)
-        let now = date(from: nowMs)
-        let cal = Calendar.current
-        if minutes < 1 { return "just now" }
-        if minutes < 60 { return "\(minutes) min ago" }
-        if cal.isDate(d, inSameDayAs: now) { return "\(minutes / 60) h ago" }
-        if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(d, inSameDayAs: yesterday) {
-            return "yesterday"
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 0)
+                .background(palette.background, ignoresSafeAreaEdges: .top)
         }
-        if minutes < 60 * 24 * 7 { return "\(minutes / (60 * 24)) days ago" }
-        let sameYear = cal.component(.year, from: d) == cal.component(.year, from: now)
-        return formatShort(ms, withYear: !sameYear)
-    }
-
-    public static func parseDecimal(_ text: String) -> Double? {
-        Double(text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: "."))
     }
 }

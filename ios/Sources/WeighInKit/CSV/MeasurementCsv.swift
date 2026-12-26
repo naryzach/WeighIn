@@ -46,38 +46,37 @@ public enum MeasurementCsv {
         let normalized = stripped
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-        let lines = normalized
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map(String.init)
-            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let header = normalized.split(separator: "\n", omittingEmptySubsequences: true)
+            .first { !$0.allSatisfy(\.isWhitespace) } ?? ""
+        let candidates: [Character] = [",", ";", "\t"]
+        let delimiter = candidates.max { a, b in
+            header.filter { $0 == a }.count < header.filter { $0 == b }.count
+        } ?? ","
+        let lines = splitRows(normalized, delimiter: delimiter)
+            .filter { row in row.contains { !$0.allSatisfy(\.isWhitespace) } }
 
         guard lines.count >= 2 else {
             return Parsed(rows: [], skipped: 0, problem: "The file has no rows.")
         }
 
-        let candidates: [Character] = [",", ";", "\t"]
-        let delimiter = candidates.max { a, b in
-            lines[0].filter { $0 == a }.count < lines[0].filter { $0 == b }.count
-        } ?? ","
-
-        let headerCols = splitLine(lines[0], delimiter: delimiter)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        let headerCols = lines[0].map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
         func col(_ words: String...) -> Int? {
             headerCols.firstIndex { h in words.contains { h.contains($0) } }
         }
 
         let timeCol = col("time", "date")
-        let weightCol = headerCols.firstIndex {
-            $0.contains("weight") && !$0.contains("target") && !$0.contains("goal")
+        let weightCol = headerCols.firstIndex { h in
+            h.contains("weight") && !["target", "goal", "free", "lean"].contains { h.contains($0) }
         } ?? col("kg", "lb")
 
         guard let tCol = timeCol, let wCol = weightCol else {
             return Parsed(rows: [], skipped: 0, problem: "Could not find a date and a weight column in the header.")
         }
 
-        let fatCol: Int? = col("fat").flatMap { idx in
-            headerCols[idx].contains("free") ? nil : idx
+        // Not the fat-free mass, and not the fat of only a part of the body.
+        let fatCol = headerCols.firstIndex { h in
+            h.contains("fat") && !["free", "visceral", "subcutaneous", "mass"].contains { h.contains($0) }
         }
         let impCol = col("imped", "resist")
         let leanCol = col("lean", "ffm", "fat free", "fat-free", "fat_free")
@@ -98,19 +97,19 @@ public enum MeasurementCsv {
             weightUnits = defaultUnits
         }
 
+        let times = TimeParser(timeZone: timeZone)
         var rows: [Measurement] = []
         var skipped = 0
 
         for line in lines.dropFirst() {
-            let cells = splitLine(line, delimiter: delimiter)
             func cell(_ idx: Int?) -> String? {
-                guard let i = idx, i >= 0, i < cells.count else { return nil }
-                let trimmed = cells[i].trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let i = idx, i < line.count else { return nil }
+                let trimmed = line[i].trimmingCharacters(in: .whitespacesAndNewlines)
                 return trimmed.isEmpty ? nil : trimmed
             }
 
             guard let timeStr = cell(tCol),
-                  let timeMs = parseTime(timeStr, timeZone: timeZone),
+                  let timeMs = times.parse(timeStr),
                   let weightStr = cell(wCol),
                   let rawWeight = parseNumber(weightStr)
             else {
@@ -124,7 +123,7 @@ public enum MeasurementCsv {
                 continue
             }
 
-            let imp: Int? = cell(impCol).flatMap(parseNumber).map(Int.init).flatMap { $0 > 0 ? $0 : nil }
+            let imp: Int? = cell(impCol).flatMap(parseNumber).flatMap { (1.0...3000.0).contains($0) ? Int($0.rounded()) : nil }
             let fat: Double? = cell(fatCol).flatMap(parseNumber).flatMap { ($0 >= 2.0 && $0 <= 70.0) ? $0 : nil }
             let lean: Double? = cell(leanCol).flatMap(parseNumber).map { v in
                 if let lc = leanCol, weightUnits == .imperial && !headerCols[lc].contains("kg") {
@@ -153,80 +152,80 @@ public enum MeasurementCsv {
         return Parsed(rows: rows, skipped: skipped, problem: nil)
     }
 
-    private static let localFormatPatterns: [String] = [
-        "yyyy-MM-dd HH:mm:ss",
-        "yyyy-MM-dd HH:mm",
-        "yyyy-MM-dd'T'HH:mm:ss",
-        "yyyy-MM-dd'T'HH:mm",
-        "yyyy/MM/dd HH:mm:ss",
-        "yyyy/MM/dd HH:mm",
-        "M/d/yyyy h:mm:ss a",
-        "M/d/yyyy h:mm a",
-        "M/d/yyyy H:mm:ss",
-        "M/d/yyyy H:mm",
-        "MM/dd/yyyy HH:mm:ss",
-        "MM/dd/yyyy HH:mm",
-        "dd.MM.yyyy HH:mm:ss",
-        "dd.MM.yyyy HH:mm",
-    ]
-
-    private static let dateOnlyPatterns: [String] = [
-        "yyyy-MM-dd",
-        "yyyy/MM/dd",
-        "M/d/yyyy",
-        "MM/dd/yyyy",
-        "dd.MM.yyyy",
-    ]
-
     public static func parseTime(_ text: String, timeZone: TimeZone = .current) -> Int64? {
-        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty else { return nil }
+        TimeParser(timeZone: timeZone).parse(text)
+    }
 
-        if s.allSatisfy({ $0.isASCII && $0.isNumber }) && (10...13).contains(s.count), let n = Int64(s) {
-            return s.count >= 13 ? n : n * 1000
-        }
+    /// Reads dates in many notations. Making a formatter is slow, so one is kept per notation, and the notation that fitted
+    /// the last row is tried first.
+    private final class TimeParser {
+        private static let patterns = [
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd'T'HH:mm",
+            "yyyy/MM/dd HH:mm:ss",
+            "yyyy/MM/dd HH:mm",
+            "M/d/yyyy h:mm:ss a",
+            "M/d/yyyy h:mm a",
+            "M/d/yyyy H:mm:ss",
+            "M/d/yyyy H:mm",
+            "dd.MM.yyyy HH:mm:ss",
+            "dd.MM.yyyy HH:mm",
+        ]
+        private static let dateOnlyPatterns = [
+            "yyyy-MM-dd",
+            "yyyy/MM/dd",
+            "M/d/yyyy",
+            "dd.MM.yyyy",
+        ]
 
-        // ISO-8601 with fractional seconds and/or timezone offset
-        let isoFrac = ISO8601DateFormatter()
-        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = isoFrac.date(from: s) {
-            return Int64((d.timeIntervalSince1970 * 1000.0).rounded())
-        }
+        private let calendar: Calendar
+        private var attempts: [(String) -> Date?] = []
+        private var last = 0
 
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime]
-        if let d = iso.date(from: s) {
-            return Int64((d.timeIntervalSince1970 * 1000.0).rounded())
-        }
+        init(timeZone: TimeZone) {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            self.calendar = calendar
 
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.timeZone = timeZone
-
-        for pattern in localFormatPatterns {
-            df.dateFormat = pattern
-            if let d = df.date(from: s) {
-                return Int64((d.timeIntervalSince1970 * 1000.0).rounded())
+            for options: ISO8601DateFormatter.Options in [[.withInternetDateTime], [.withInternetDateTime, .withFractionalSeconds]] {
+                let iso = ISO8601DateFormatter()
+                iso.formatOptions = options
+                attempts.append { iso.date(from: $0) }
+            }
+            func formatter(_ pattern: String) -> DateFormatter {
+                let df = DateFormatter()
+                df.locale = Locale(identifier: "en_US_POSIX")
+                df.timeZone = timeZone
+                df.dateFormat = pattern
+                return df
+            }
+            for pattern in Self.patterns {
+                let df = formatter(pattern)
+                attempts.append { df.date(from: $0) }
+            }
+            for pattern in Self.dateOnlyPatterns {
+                let df = formatter(pattern)
+                // Without a time it counts as the morning.
+                attempts.append { df.date(from: $0).flatMap { calendar.date(bySettingHour: 8, minute: 0, second: 0, of: $0) } }
             }
         }
 
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = timeZone
-        for pattern in dateOnlyPatterns {
-            df.dateFormat = pattern
-            if let d = df.date(from: s) {
-                // Date-only row: default to 08:00 local morning
-                var comps = cal.dateComponents([.year, .month, .day], from: d)
-                comps.hour = 8
-                comps.minute = 0
-                comps.second = 0
-                if let morning = cal.date(from: comps) {
-                    return Int64((morning.timeIntervalSince1970 * 1000.0).rounded())
-                }
+        func parse(_ text: String) -> Int64? {
+            let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !s.isEmpty else { return nil }
+            if s.allSatisfy({ $0.isASCII && $0.isNumber }) && (10...13).contains(s.count), let n = Int64(s) {
+                return s.count >= 13 ? n : n * 1000
             }
+            for i in [last] + attempts.indices.filter({ $0 != last }) {
+                // A year with two digits would be read as one from the time of the Romans.
+                guard let date = attempts[i](s), calendar.component(.year, from: date) >= 1900 else { continue }
+                last = i
+                return Int64((date.timeIntervalSince1970 * 1000.0).rounded())
+            }
+            return nil
         }
-
-        return nil
     }
 
     private static func parseNumber(_ text: String) -> Double? {
@@ -246,29 +245,38 @@ public enum MeasurementCsv {
         return text
     }
 
-    private static func splitLine(_ line: String, delimiter: Character) -> [String] {
-        var out: [String] = []
-        var cur = ""
+    /// Splits the text into rows of cells. A line break inside quotes belongs to the cell. Quotes only count when they
+    /// open the cell, so that a lone inch mark in a note does not swallow the rows after it.
+    private static func splitRows(_ text: String, delimiter: Character) -> [[String]] {
+        var rows: [[String]] = []
+        var row: [String] = []
+        var cell = ""
         var inQuotes = false
-        let chars = Array(line)
-        var i = 0
-        while i < chars.count {
-            let ch = chars[i]
-            if inQuotes && ch == "\"" && i + 1 < chars.count && chars[i + 1] == "\"" {
-                cur.append("\"")
-                i += 2
-                continue
-            } else if ch == "\"" {
-                inQuotes.toggle()
+        var chars = text.makeIterator()
+        var next = chars.next()
+        while let ch = next {
+            next = chars.next()
+            if ch == "\"" && (inQuotes || cell.allSatisfy(\.isWhitespace)) {
+                if inQuotes && next == "\"" {
+                    cell.append(ch)
+                    next = chars.next()
+                } else {
+                    inQuotes.toggle()
+                }
             } else if ch == delimiter && !inQuotes {
-                out.append(cur)
-                cur = ""
+                row.append(cell)
+                cell = ""
+            } else if ch == "\n" && !inQuotes {
+                row.append(cell)
+                rows.append(row)
+                row = []
+                cell = ""
             } else {
-                cur.append(ch)
+                cell.append(ch)
             }
-            i += 1
         }
-        out.append(cur)
-        return out
+        row.append(cell)
+        rows.append(row)
+        return rows
     }
 }

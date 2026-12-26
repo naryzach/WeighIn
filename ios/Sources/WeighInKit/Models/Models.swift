@@ -30,10 +30,10 @@ public struct BodyProfile: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.sex = try c.decodeIfPresent(Sex.self, forKey: .sex) ?? .male
-        self.ageYears = try c.decodeIfPresent(Int.self, forKey: .ageYears) ?? 35
-        self.heightCm = try c.decodeIfPresent(Double.self, forKey: .heightCm) ?? 175.0
-        self.isAthlete = try c.decodeIfPresent(Bool.self, forKey: .isAthlete) ?? false
+        self.sex = c.value(.sex) ?? .male
+        self.ageYears = c.value(.ageYears) ?? 35
+        self.heightCm = c.value(.heightCm) ?? 175.0
+        self.isAthlete = c.value(.isAthlete) ?? false
     }
 }
 
@@ -230,18 +230,18 @@ public struct Measurement: Codable, Identifiable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        self.id = c.value(.id) ?? UUID()
         self.timeMs = try c.decode(Int64.self, forKey: .timeMs)
         self.weightKg = try c.decode(Double.self, forKey: .weightKg)
-        self.impedanceOhm = try c.decodeIfPresent(Int.self, forKey: .impedanceOhm)
-        self.fatPercent = try c.decodeIfPresent(Double.self, forKey: .fatPercent)
-        self.leanKg = try c.decodeIfPresent(Double.self, forKey: .leanKg)
-        self.waterKg = try c.decodeIfPresent(Double.self, forKey: .waterKg)
-        self.bmrKcal = try c.decodeIfPresent(Double.self, forKey: .bmrKcal)
-        self.source = try c.decodeIfPresent(String.self, forKey: .source) ?? MeasurementSource.scale
-        self.note = try c.decodeIfPresent(String.self, forKey: .note)
-        self.rev = try c.decodeIfPresent(Int64.self, forKey: .rev) ?? 1
-        self.healthSyncedRev = try c.decodeIfPresent(Int64.self, forKey: .healthSyncedRev) ?? 0
+        self.impedanceOhm = c.value(.impedanceOhm)
+        self.fatPercent = c.value(.fatPercent)
+        self.leanKg = c.value(.leanKg)
+        self.waterKg = c.value(.waterKg)
+        self.bmrKcal = c.value(.bmrKcal)
+        self.source = c.value(.source) ?? MeasurementSource.scale
+        self.note = c.value(.note)
+        self.rev = c.value(.rev) ?? 1
+        self.healthSyncedRev = c.value(.healthSyncedRev) ?? 0
     }
 
     public var date: Date {
@@ -308,6 +308,34 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.themeMode = themeMode
         self.trendsMetric = trendsMetric
         self.trendsRange = trendsRange
+    }
+
+    /// A setting that is missing or not known to this version gets its usual value; the rest is kept.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let usual = AppSettings()
+        self.init(
+            profileSet: c.value(.profileSet) ?? usual.profileSet,
+            name: c.value(.name) ?? usual.name,
+            sex: c.value(.sex) ?? usual.sex,
+            ageYears: c.value(.ageYears) ?? usual.ageYears,
+            heightCm: c.value(.heightCm) ?? usual.heightCm,
+            isAthlete: c.value(.isAthlete) ?? usual.isAthlete,
+            goalWeightKg: c.value(.goalWeightKg),
+            unitSystem: c.value(.unitSystem) ?? usual.unitSystem,
+            scaleIdentifier: c.value(.scaleIdentifier),
+            scaleName: c.value(.scaleName),
+            healthKitEnabled: c.value(.healthKitEnabled) ?? usual.healthKitEnabled,
+            healthKitExtras: c.value(.healthKitExtras) ?? usual.healthKitExtras,
+            themeMode: c.value(.themeMode) ?? usual.themeMode,
+            trendsMetric: c.value(.trendsMetric) ?? usual.trendsMetric,
+            trendsRange: c.value(.trendsRange) ?? usual.trendsRange
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case profileSet, name, sex, ageYears, heightCm, isAthlete, goalWeightKg, unitSystem, scaleIdentifier, scaleName
+        case healthKitEnabled, healthKitExtras, themeMode, trendsMetric, trendsRange
     }
 
     public var profile: BodyProfile {

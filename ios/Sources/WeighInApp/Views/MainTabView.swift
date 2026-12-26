@@ -72,7 +72,8 @@ public struct MainTabView: View {
                         .font(.subheadline)
                         .fontWeight(.medium)
                         .foregroundColor(palette.inverseOnSurface)
-                        .lineLimit(2)
+                        .lineLimit(5)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Spacer(minLength: 8)
 
@@ -82,7 +83,7 @@ public struct MainTabView: View {
                         }
                         .font(.subheadline)
                         .fontWeight(.bold)
-                        .foregroundColor(palette.primaryContainer)
+                        .foregroundColor(palette.inversePrimary)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -102,10 +103,11 @@ public struct MainTabView: View {
             switch newPhase {
             case .active:
                 state.onSceneActive()
-            case .background, .inactive:
+            case .background:
                 state.onSceneBackground()
-            @unknown default:
-                break
+            default:
+                // A glance at the notifications does not end a weigh-in.
+                state.flush()
             }
         }
     }

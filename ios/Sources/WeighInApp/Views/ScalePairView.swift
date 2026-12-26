@@ -7,6 +7,7 @@ public struct ScalePairView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.weighInPalette) private var palette
     @EnvironmentObject var state: AppState
+    @EnvironmentObject private var scale: ScaleManager
 
     public let onOpenDiagnostics: () -> Void
 
@@ -17,21 +18,28 @@ public struct ScalePairView: View {
     }
 
     private var shownDevices: [FoundDevice] {
-        state.scaleManager.found.filter { showUnnamed || ($0.name != nil && !$0.name!.isEmpty) }
+        scale.found.filter { showUnnamed || $0.likely || $0.name?.isEmpty == false }
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if !state.scaleManager.hasPermissions {
+                if !scale.hasPermissions {
                     SectionCard(title: "Bluetooth permission needed") {
-                        Text("WeighIn needs permission to scan for nearby Bluetooth scales. Enable Bluetooth for WeighIn in iOS Settings.")
+                        Text("WeighIn needs permission to look for your scale. Turn on Bluetooth for WeighIn in the Settings app.")
+                            .font(.body)
+                            .foregroundColor(palette.onSurfaceVariant)
+                        OpenSettingsButton()
+                    }
+                } else if scale.bluetoothState == .unsupported {
+                    SectionCard(title: "No Bluetooth on this device") {
+                        Text("A scale can't be reached from here.")
                             .font(.body)
                             .foregroundColor(palette.onSurfaceVariant)
                     }
-                } else if !state.scaleManager.isBluetoothOn {
+                } else if scale.bluetoothState == .poweredOff {
                     SectionCard(title: "Bluetooth is off") {
-                        Text("Turn Bluetooth on so your iPhone can discover nearby scales.")
+                        Text("Turn Bluetooth on in Control Center or Settings, so that this phone can find your scale.")
                             .font(.body)
                             .foregroundColor(palette.onSurfaceVariant)
                     }
@@ -51,14 +59,15 @@ public struct ScalePairView: View {
                         .foregroundColor(palette.onSurface)
                         .tint(palette.primary)
 
-                    if shownDevices.isEmpty {
+                    let shown = shownDevices
+                    if shown.isEmpty {
                         Text("Looking for nearby Bluetooth devices…")
                             .font(.subheadline)
                             .foregroundColor(palette.onSurfaceVariant)
                             .padding(.vertical, 8)
                     } else {
                         VStack(spacing: 8) {
-                            ForEach(shownDevices) { device in
+                            ForEach(shown) { device in
                                 Button {
                                     state.pairScale(identifier: device.id, name: device.name)
                                     dismiss()
@@ -102,28 +111,13 @@ public struct ScalePairView: View {
 
                 // Hardware-free testing card
                 SectionCard(title: "Test without a scale") {
-                    Text("Run a simulated Bluetooth weigh-in through the full frame decoder, stabilization state machine, and body-composition pipeline.")
+                    Text("Plays a pretend weigh-in the way a scale would send it. It is saved like a real one, and Undo takes it out again.")
                         .font(.caption)
                         .foregroundColor(palette.onSurfaceVariant)
 
-                    HStack(spacing: 10) {
-                        Button {
-                            let targetKg = (state.latestMeasurement?.weightKg ?? 74.2) + Double.random(in: -0.3...0.3)
-                            let ohm = Int.random(in: 460...520)
-                            state.scaleManager.simulate(kg: (targetKg * 10).rounded() / 10.0, ohm: ohm)
-                            dismiss()
-                        } label: {
-                            Label("Simulate weigh-in", systemImage: "waveform.path.ecg")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(palette.primary)
-
-                        Button("Diagnostics") {
-                            onOpenDiagnostics()
-                        }
-                        .buttonStyle(.bordered)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { testButtons }
+                        VStack(alignment: .leading, spacing: 10) { testButtons }
                     }
                 }
                 .padding(.top, 8)
@@ -132,14 +126,26 @@ public struct ScalePairView: View {
         }
         .background(palette.background.ignoresSafeArea())
         .navigationTitle("Set up your scale")
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .onAppear {
-            state.scaleManager.startDiscovery()
+        .onAppear { scale.startDiscovery() }
+        .onDisappear { scale.stopDiscovery() }
+    }
+
+    @ViewBuilder
+    private var testButtons: some View {
+        Button {
+            let targetKg = (state.latestMeasurement?.weightKg ?? 74.2) + Double.random(in: -0.3...0.3)
+            let ohm = Int.random(in: 460...520)
+            scale.simulate(kg: (targetKg * 10).rounded() / 10.0, ohm: ohm)
+            dismiss()
+        } label: {
+            Label("Simulate weigh-in", systemImage: "waveform.path.ecg")
         }
-        .onDisappear {
-            state.scaleManager.stopDiscovery()
+        .buttonStyle(FilledButtonStyle())
+
+        Button("Diagnostics") {
+            onOpenDiagnostics()
         }
+        .buttonStyle(.bordered)
     }
 }

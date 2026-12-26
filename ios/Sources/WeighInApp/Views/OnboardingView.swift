@@ -10,6 +10,13 @@ public struct OnboardingView: View {
     public init() {}
 
     public var body: some View {
+        // The stack is needed for the "Done" above the number keys.
+        NavigationStack {
+            page.toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Welcome to WeighIn")
@@ -27,9 +34,9 @@ public struct OnboardingView: View {
                     ProfileFormView()
                 }
 
-                SectionCard(title: "Bluetooth scale ready") {
+                SectionCard(title: "Your scale comes next") {
                     Text(
-                        "Pair your scale after setup and every weigh-in lands here directly—no account, no cloud. Supported out of the box:"
+                        "Pair it once, and every weigh-in lands here by itself, with no account and no cloud. These work:"
                     )
                     .font(.subheadline)
                     .foregroundColor(palette.onSurfaceVariant)
@@ -52,17 +59,14 @@ public struct OnboardingView: View {
                     state.updateSettings { $0.profileSet = true }
                 } label: {
                     Text("Continue")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(palette.primary)
-                        .foregroundColor(palette.onPrimary)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(FilledButtonStyle(wide: true))
                 .padding(.top, 4)
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(palette.background.ignoresSafeArea())
+        .statusBarCover()
     }
 }
