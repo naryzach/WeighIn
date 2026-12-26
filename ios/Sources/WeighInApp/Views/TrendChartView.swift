@@ -90,8 +90,9 @@ public struct TrendChartView: View {
                         }
 
                         // X-axis date labels
-                        let count = w > 340 && spanMs <= 400 * 86_400_000.0 ? 5 : 4
                         let spanDays = spanMs / 86_400_000.0
+                        // "Oct 2025" needs more room than "Oct 3".
+                        let count = spanDays > 400 ? (w > 340 ? 4 : 3) : (w > 340 ? 5 : 4)
                         for i in 0...count {
                             let t = fromMs + Int64(Double(toMs - fromMs) * Double(i) / Double(count))
                             let text = spanDays > 400 ? WeighInFormatters.formatMonthYear(t) : WeighInFormatters.formatShort(t)

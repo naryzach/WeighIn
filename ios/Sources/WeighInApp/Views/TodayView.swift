@@ -20,6 +20,15 @@ public struct TodayView: View {
     private var s: AppSettings { state.settings }
     private var analysis: Analysis { state.analysis }
 
+    private var liveScaleCard: some View {
+        LiveScaleCard(
+            paired: s.isScalePaired,
+            scaleName: s.scaleName,
+            units: s.unitSystem,
+            onSetup: { onNavigate(.pair) }
+        )
+    }
+
     public var body: some View {
         ScrollView {
             VStack(spacing: 12) {
@@ -60,13 +69,8 @@ public struct TodayView: View {
                 }
                 .padding(.bottom, 2)
 
-                // Live BLE Scale Card
-                LiveScaleCard(
-                    paired: s.isScalePaired,
-                    scaleName: s.scaleName,
-                    units: s.unitSystem,
-                    onSetup: { onNavigate(.pair) }
-                )
+                // Without a scale it only offers to set one up, which must not push the readings off the screen.
+                if s.isScalePaired || analysis.latest == nil { liveScaleCard }
 
                 // Latest Reading & Body Composition
                 if let latest = analysis.latest {
@@ -105,6 +109,8 @@ public struct TodayView: View {
                     }
                 }
 
+                if !s.isScalePaired, analysis.latest != nil { liveScaleCard }
+
                 // Apple Health Summary Card
                 HealthSummaryCard(
                     settings: s,
@@ -119,6 +125,7 @@ public struct TodayView: View {
             .padding(.bottom, 28)
         }
         .background(palette.background.ignoresSafeArea())
+        .statusBarCover()
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif

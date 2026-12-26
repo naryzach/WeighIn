@@ -277,3 +277,22 @@ public struct StatTile: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+// MARK: - Status bar
+
+public extension View {
+    /// For pages without a navigation bar: what scrolls up does not show through behind the clock.
+    func statusBarCover() -> some View { modifier(StatusBarCover()) }
+}
+
+private struct StatusBarCover: ViewModifier {
+    @Environment(\.weighInPalette) private var palette
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            palette.background
+                .frame(height: 0)
+                .ignoresSafeArea(edges: .top)
+        }
+    }
+}

@@ -67,5 +67,6 @@ public struct OnboardingView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(palette.background.ignoresSafeArea())
+        .statusBarCover()
     }
 }

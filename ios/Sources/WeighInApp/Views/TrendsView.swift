@@ -124,6 +124,7 @@ public struct TrendsView: View {
             .padding(.bottom, 28)
         }
         .background(palette.background.ignoresSafeArea())
+        .statusBarCover()
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
