@@ -46,7 +46,10 @@ jobs:
             TEST_RUNNER_SCREENS="$PWD/build/screens" xcrun xcodebuild "$@" -project "$APP.xcodeproj" -scheme "$APP" \
               -destination "id=$phone" -destination "id=$small" -derivedDataPath build/DerivedData -quiet
           }
+          touch build/started
           report() {
+            # A crash of the app is easy to overlook among the other messages.
+            find ~/Library/Logs/DiagnosticReports -name "$APP-*.ips" -newer build/started | sed 's/^/The app crashed: /'
             for f in build/screens/problem-*.txt; do
               { grep -v ' Other, ' "$f" | grep -vE '[{][{]-?[0-9.]+, (-|[0-9]{4})' | head -n 120 | sed -E 's/^ +/ /; s/0x[0-9a-f]+, //' | cut -c1-200; } || true
             done

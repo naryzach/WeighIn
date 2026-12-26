@@ -269,6 +269,22 @@ final class ScreensTest: XCTestCase {
         tap("Undo")
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
+
+        // The first swipe after a start ended the app about every third time, so it is tried more than once.
+        for _ in 0..<5 {
+            app.terminate()
+            app.launch()
+            tap("History")
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 1.5)
+            row.swipeLeft()
+            Thread.sleep(forTimeInterval: 0.7)
+            if button("Delete").waitForExistence(timeout: 2) { button("Delete").tap() }
+            see("Deleted 164.0 lb")
+            tap("Undo")
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 1)
+        }
     }
 
     func testD_Trends() throws {
