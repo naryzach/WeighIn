@@ -290,9 +290,10 @@ private struct StatusBarCover: ViewModifier {
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
-            palette.background
+            Color.clear
+                .frame(maxWidth: .infinity)
                 .frame(height: 0)
-                .ignoresSafeArea(edges: .top)
+                .background(palette.background, ignoresSafeAreaEdges: .top)
         }
     }
 }

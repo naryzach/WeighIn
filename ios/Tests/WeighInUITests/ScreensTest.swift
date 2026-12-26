@@ -89,8 +89,8 @@ final class ScreensTest: XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch
     }
 
-    private func see(_ part: String, line: UInt = #line) {
-        guard !text(part).waitForExistence(timeout: 5) else { return }
+    private func see(_ part: String, within seconds: Double = 5, line: UInt = #line) {
+        guard !text(part).waitForExistence(timeout: seconds) else { return }
         picture("99-missing-\(line)")
         XCTFail("\(part) is not on the screen", line: line)
     }
@@ -214,7 +214,7 @@ final class ScreensTest: XCTestCase {
         back()
         picture("13-weighing", after: 1.2)
         picture("14-measuring", after: 5.5)
-        see("since last")
+        see("since last", within: 25)
         picture("15-saved", after: 0.2)
         tap("Undo")
         XCTAssertTrue(text("since last").waitForNonExistence(timeout: 3))

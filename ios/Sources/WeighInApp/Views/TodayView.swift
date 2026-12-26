@@ -534,13 +534,14 @@ private struct GoalProgressCard: View {
         let start = samples.first!.value
         let current = trend.last ?? samples.last!.value
         let total = goalKg - start
-        let progress: Double = abs(total) < 0.05 ? 1.0 : min(max((current - start) / total, 0.0), 1.0)
         let slope = Trend.slopePerWeek(samples: samples)
         let eta = Trend.goalEtaMs(currentTrend: current, goal: goalKg, slopePerWeek: slope, nowMs: nowMs)
         let remaining = goalKg - current
+        let isThere = abs(remaining) < 0.2
+        let progress: Double = isThere || abs(total) < 0.05 ? 1.0 : min(max((current - start) / total, 0.0), 1.0)
 
         let statusText: String = {
-            if abs(remaining) < 0.2 {
+            if isThere {
                 return "You are at your goal."
             } else if let eta {
                 return "\(Units.weight(kg: abs(remaining), system: units)) to go. At the current pace, around \(WeighInFormatters.formatShort(eta, withYear: true))."
