@@ -99,11 +99,18 @@ public struct HistoryView: View {
                                     .accessibilityHint("Edits this weigh-in")
                                     .listRowBackground(palette.background)
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button(role: .destructive) {
-                                            state.deleteMeasurement(id: entry.measurement.id, offerUndo: true)
+                                        // Only red, without the role "destructive": with it the system takes the row away on its own.
+                                        // When the readings change in the middle of that, the list miscounts its rows and the app
+                                        // crashes. For the same reason the reading goes after the swipe has ended.
+                                        Button {
+                                            let id = entry.measurement.id
+                                            DispatchQueue.main.async {
+                                                withAnimation { state.deleteMeasurement(id: id, offerUndo: true) }
+                                            }
                                         } label: {
                                             Label("Delete", systemImage: "trash")
                                         }
+                                        .tint(.red)
                                     }
                                 }
                             } header: {
