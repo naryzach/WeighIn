@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import com.naryzach.weighin.core.BroadcastReader
 import com.naryzach.weighin.core.RenphoProtocol
 import com.naryzach.weighin.core.ScaleDriver
 import com.naryzach.weighin.core.ScaleDrivers
@@ -31,6 +32,8 @@ import com.naryzach.weighin.core.VitafitProtocol
 import com.naryzach.weighin.core.VitafitScaleDriver
 import com.naryzach.weighin.core.WeighInMachine
 import com.naryzach.weighin.core.WeighInResult
+import com.naryzach.weighin.core.XiaomiScaleDriver
+import com.naryzach.weighin.core.XiaomiScaleProtocol
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -107,6 +110,10 @@ class ScaleManager(private val context: Context) {
     private var assembler = VitafitProtocol.Assembler()
     private var simulating = false
     private var cooldownUntil = 0L
+
+    /** A weigh-in from a scale that only broadcasts is going on. */
+    private var broadcasting = false
+    private val broadcasts = BroadcastReader()
 
     private val writeQueue = ArrayDeque<ByteArray>()
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
@@ -231,11 +238,12 @@ class ScaleManager(private val context: Context) {
         val address = r.device.address
         val name = r.scanRecord?.deviceName ?: r.device.name
         val serviceUuids = r.scanRecord?.serviceUuids?.map { it.uuid } ?: emptyList()
+        val serviceData = r.scanRecord?.serviceData?.mapKeys { it.key.uuid } ?: emptyMap()
         val brand = ScaleDrivers.detectBrand(name, serviceUuids)
         val hasService = brand != null || serviceUuids.any { uuid ->
             uuid == VitafitScaleDriver.SERVICE || uuid == StandardScaleProtocol.SERVICE_WSS ||
                 uuid == RenphoProtocol.SERVICE_FFE0 || uuid == RenphoProtocol.SERVICE_FAF0
-        }
+        } || XiaomiScaleProtocol.isBroadcast(serviceData)
 
         if (discovering) {
             val d = FoundDevice(address, name, r.rssi, hasService, brand)
@@ -247,8 +255,23 @@ class ScaleManager(private val context: Context) {
         }
         if (listening && gatt == null && !simulating && System.currentTimeMillis() >= cooldownUntil) {
             val match = address == targetAddress || (targetAddress == null && name != null && name == targetName)
-            if (match) connect(r.device)
+            if (match && !readBroadcast(serviceData, name ?: address)) connect(r.device)
         }
+    }
+
+    /** Reads a scale that broadcasts its weight. Returns false when it has to be connected to instead. */
+    private fun readBroadcast(serviceData: Map<UUID, ByteArray>, name: String): Boolean {
+        val step = broadcasts.take(serviceData)
+        if (step is BroadcastReader.Step.Read) {
+            log("adv", "$name: " + serviceData.values.joinToString { VitafitProtocol.hex(it) })
+            if (!broadcasting) {
+                startSession()
+                broadcasting = true
+            }
+            apply(machine.onReading(step.reading, System.currentTimeMillis(), XiaomiScaleDriver))
+        }
+        // An advertisement can also come without the reading. That is no reason to connect in the middle of a weigh-in.
+        return broadcasting || step != BroadcastReader.Step.Connect
     }
 
     // ---- connecting -------------------------------------------------------------------------------------------
@@ -269,12 +292,12 @@ class ScaleManager(private val context: Context) {
     private val tick = object : Runnable {
         override fun run() {
             apply(machine.onTick(System.currentTimeMillis()))
-            if (!machine.isDone && (gatt != null || simulating)) main.postDelayed(this, 1000)
+            if (!machine.isDone && (gatt != null || simulating || broadcasting)) main.postDelayed(this, 1000)
         }
     }
 
     private val sessionTimeout = Runnable {
-        if (gatt != null || simulating) fail("The weigh-in took too long.")
+        if (gatt != null || simulating || broadcasting) fail("The weigh-in took too long.")
     }
 
     private fun startSession() {
@@ -297,6 +320,7 @@ class ScaleManager(private val context: Context) {
         writeCharacteristic = null
         writing = false
         simulating = false
+        broadcasting = false
         gatt?.let { g -> runCatching { g.disconnect() }; runCatching { g.close() } }
         gatt = null
         activeDriver = VitafitScaleDriver

@@ -3,44 +3,62 @@
 import java.util.UUID
 
 /**
- * Protocol for Xiaomi Mi Smart Scale 1 and Mi Body Composition Scale 2.
- * Xiaomi scales broadcast their readings continuously via BLE advertisements (and can also be connected via GATT).
+ * Xiaomi Mi Smart Scale (0x181D) and Mi Body Composition Scale 2 (0x181B). They broadcast their readings, so there is
+ * no need to connect to them.
  */
 object XiaomiScaleProtocol {
     val SERVICE_MI_SCALE_1: UUID = UUID.fromString("0000181d-0000-1000-8000-00805f9b34fb")
     val SERVICE_MI_SCALE_2: UUID = UUID.fromString("0000181b-0000-1000-8000-00805f9b34fb")
 
+    private const val SIZE_1 = 10
+    private const val SIZE_2 = 13
+
     /**
-     * Parses the 13-byte broadcast payload from Xiaomi scales.
-     * Service 0x181B = Mi Body Composition Scale 2 (weight in 1/200 kg + impedance)
-     * Service 0x181D = Mi Smart Scale 1 (weight in 1/100 kg or 1/200 kg)
+     * Reads the bytes a Xiaomi scale broadcasts. Null when there is no weight in them that counts, for example the last
+     * one that is still repeated after the person has stepped off.
      */
-    fun parse(bytes: ByteArray, isScale2: Boolean = true): ScaleReading? {
-        if (bytes.size < 13) return null
-        val flags = bytes[0].toInt() and 0xFF
-        val isLbs = (flags and 0x01) != 0
-        val isCatty = (flags and 0x02) != 0
-        val isStabilized = (flags and (1 shl 5)) != 0
-        val isRemoved = (flags and (1 shl 7)) != 0
+    fun parse(bytes: ByteArray, isScale2: Boolean = true): ScaleReading? =
+        if (isScale2) parseScale2(bytes) else parseScale1(bytes)
 
-        val rawWeight = (bytes[11].toInt() and 0xFF) or ((bytes[12].toInt() and 0xFF) shl 8)
+    /** Whether this comes from a Xiaomi scale that only broadcasts, also when there is no weight in it that counts. */
+    fun isBroadcast(serviceData: Map<UUID, ByteArray>): Boolean =
+        serviceData[SERVICE_MI_SCALE_1]?.size == SIZE_1 || serviceData[SERVICE_MI_SCALE_2]?.size == SIZE_2
 
-        val kg = when {
-            isCatty -> rawWeight / 200.0 * 0.5
-            isLbs -> (rawWeight / 100.0) / Units.LB_PER_KG
-            isScale2 -> rawWeight / 200.0
-            else -> rawWeight / 100.0
-        }
-
-        if (kg < 2.0 || kg > 300.0) return null
-
-        val rawOhm = (bytes[9].toInt() and 0xFF) or ((bytes[10].toInt() and 0xFF) shl 8)
-        val ohm = if (rawOhm in 100..2000) rawOhm else null
-
-        return if (isStabilized || isRemoved) {
-            ScaleReading.Complete(kg, ohm)
-        } else {
-            ScaleReading.Weight(kg, stable = false)
-        }
+    /** Mi Smart Scale, 10 bytes: status, weight (2), date and time (7). */
+    private fun parseScale1(bytes: ByteArray): ScaleReading? {
+        if (bytes.size != SIZE_1) return null
+        val status = bytes[0].toInt()
+        if (status and REMOVED != 0) return null
+        val kg = kilograms(number(bytes, 1), pounds = status and POUNDS != 0) ?: return null
+        return if (status and STEADY != 0) ScaleReading.Complete(kg, null) else ScaleReading.Weight(kg, stable = false)
     }
+
+    /**
+     * Mi Body Composition Scale 2, 13 bytes: unit, status, date and time (7), impedance (2), weight (2).
+     * The steady weight comes first, and the impedance a few seconds later.
+     */
+    private fun parseScale2(bytes: ByteArray): ScaleReading? {
+        if (bytes.size != SIZE_2) return null
+        val status = bytes[1].toInt()
+        if (status and REMOVED != 0) return null
+        val kg = kilograms(number(bytes, 11), pounds = bytes[0].toInt() and POUNDS != 0) ?: return null
+        if (status and STEADY == 0) return ScaleReading.Weight(kg, stable = false)
+        val ohm = number(bytes, 9)
+        if (status and IMPEDANCE != 0 && ohm in 100..2999) return ScaleReading.Complete(kg, ohm)
+        return ScaleReading.Weight(kg, stable = true)
+    }
+
+    /** The number stands for hundredths of a pound, or of half a kilogram. */
+    private fun kilograms(raw: Int, pounds: Boolean): Double? {
+        val kg = if (pounds) raw / 100.0 / Units.LB_PER_KG else raw / 200.0
+        return kg.takeIf { it in 2.0..300.0 }
+    }
+
+    private fun number(bytes: ByteArray, at: Int): Int =
+        (bytes[at].toInt() and 0xFF) or ((bytes[at + 1].toInt() and 0xFF) shl 8)
+
+    private const val POUNDS = 0x01
+    private const val IMPEDANCE = 0x02
+    private const val STEADY = 0x20
+    private const val REMOVED = 0x80
 }
