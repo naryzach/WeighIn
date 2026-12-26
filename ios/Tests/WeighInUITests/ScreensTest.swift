@@ -23,7 +23,7 @@ final class ScreensTest: XCTestCase {
             let line = issue.sourceCodeContext.location?.lineNumber ?? 0
             let report = "\(name) on \(width), line \(line): \(issue.compactDescription)\n\(app.debugDescription)\n"
             try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-            try? Data(report.utf8).write(to: URL(fileURLWithPath: folder).appendingPathComponent("problem-\(width)-\(line).txt"))
+            try? Data(report.utf8).write(to: URL(fileURLWithPath: folder).appendingPathComponent("problem-\(width)-\(name.suffix(14).filter(\.isLetter))-\(line).txt"))
         }
         // SwiftUI says this about its own bar above the keyboard, which has no size yet when it comes up.
         if issue.compactDescription.contains("Invalid frame dimension"), app.keyboards.count > 0 || issue.sourceCodeContext.location == nil { return }
@@ -73,8 +73,11 @@ final class ScreensTest: XCTestCase {
 
     /// Types into a field, in place of what is there.
     private func type(_ text: String, into label: String, line: UInt = #line) {
-        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d OR elementType == %d)", label,
-            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.searchField.rawValue)).firstMatch
+        let fields = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND (elementType == %d OR elementType == %d OR elementType == %d)", label,
+            XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.searchField.rawValue))
+        // A form behind the sheet can have a field with the same name.
+        _ = fields.firstMatch.waitForExistence(timeout: 5)
+        let field = (0..<fields.count).map { fields.element(boundBy: $0) }.last { $0.isHittable } ?? fields.firstMatch
         tap(field, "field \(label)", line: line)
         if let old = field.value as? String, !old.isEmpty, old != field.placeholderValue {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
@@ -83,7 +86,7 @@ final class ScreensTest: XCTestCase {
     }
 
     private func text(_ part: String) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch
     }
 
     private func see(_ part: String, line: UInt = #line) {
@@ -353,7 +356,7 @@ final class ScreensTest: XCTestCase {
         see("Up to date")
     }
 
-    func testG_LargeLettersAndDark() {
+    func testG_LargeLetters() {
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
@@ -364,22 +367,6 @@ final class ScreensTest: XCTestCase {
         picture("72-trends-large", after: 1)
         tap("History")
         picture("73-history-large", after: 1)
-        app.terminate()
-        app.launchArguments = []
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        app.launch()
-        picture("80-today-dark", after: 1.5)
-        app.swipeUp()
-        picture("81-today-dark-2")
-        tap("Trends")
-        picture("82-trends-dark", after: 1)
-        tap("History")
-        picture("83-history-dark", after: 1)
-        tap(button(containing: "159.6 lb"), "the first reading")
-        picture("84-edit-dark", after: 1)
-        tap("Cancel")
-        Thread.sleep(forTimeInterval: 1)
     }
 
     func testH_DeletingEverything() {
@@ -399,5 +386,21 @@ final class ScreensTest: XCTestCase {
         app.launch()
         tap("History")
         see("Nothing here yet")
+    }
+
+    /// Runs on its own, after the build has switched the simulators to dark mode.
+    func testZ_Dark() throws {
+        try writeHistory()
+        picture("80-today-dark", after: 1.5)
+        app.swipeUp()
+        picture("81-today-dark-2")
+        tap("Trends")
+        picture("82-trends-dark", after: 1)
+        tap("History")
+        picture("83-history-dark", after: 1)
+        tap(button(containing: " lb"), "the first reading")
+        picture("84-edit-dark", after: 1)
+        tap("Cancel")
+        Thread.sleep(forTimeInterval: 1)
     }
 }

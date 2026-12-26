@@ -42,9 +42,19 @@ jobs:
           phone=$(xcrun simctl create weighin-ci-phone "iPhone 16")
           small=$(xcrun simctl create weighin-ci-small "iPhone SE (3rd generation)")
           trap 'xcrun simctl shutdown "$phone" || true; xcrun simctl shutdown "$small" || true; xcrun simctl delete "$phone" "$small"; xcrun simctl list devices | grep weighin-ci || echo "The devices are gone"' EXIT
-          TEST_RUNNER_SCREENS="$PWD/build/screens" xcrun xcodebuild test -project "$APP.xcodeproj" -scheme "$APP" \
-            -destination "id=$phone" -destination "id=$small" -derivedDataPath build/DerivedData -quiet \
-            || { for f in build/screens/problem-*.txt; do grep -v ' Other, ' "$f" | grep -vE '[{][{]-?[0-9.]+, (-|[0-9]{4})' | head -n 120 | sed -E 's/^ +/ /; s/0x[0-9a-f]+, //' | cut -c1-200; done; exit 1; }
+          run_tests() {
+            TEST_RUNNER_SCREENS="$PWD/build/screens" xcrun xcodebuild "$@" -project "$APP.xcodeproj" -scheme "$APP" \
+              -destination "id=$phone" -destination "id=$small" -derivedDataPath build/DerivedData -quiet
+          }
+          report() {
+            for f in build/screens/problem-*.txt; do
+              { grep -v ' Other, ' "$f" | grep -vE '[{][{]-?[0-9.]+, (-|[0-9]{4})' | head -n 120 | sed -E 's/^ +/ /; s/0x[0-9a-f]+, //' | cut -c1-200; } || true
+            done
+            exit 1
+          }
+          run_tests test -skip-testing:"${APP}UITests/ScreensTest/testZ_Dark" || report
+          for device in "$phone" "$small"; do xcrun simctl bootstatus "$device" -b; xcrun simctl ui "$device" appearance dark; done
+          run_tests test-without-building -only-testing:"${APP}UITests/ScreensTest/testZ_Dark" || report
       - name: Pictures of the screens
         if: always() && github.event_name == 'pull_request'
         uses: forgejo/upload-artifact@v4
